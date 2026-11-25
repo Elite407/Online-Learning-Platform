@@ -7,12 +7,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-@Repository
 public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer> {
 
     /**
@@ -46,4 +45,13 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer>
 
     @Query("SELECT e.student FROM Enrollment e WHERE e.course.id = :courseId ORDER BY e.enrolledAt ASC")
     List<User> findEnrolledStudentsByCourseId(@Param("courseId") Integer courseId);
+
+    @Query("SELECT e FROM Enrollment e JOIN FETCH e.student s WHERE e.course.id = :courseId ORDER BY e.enrolledAt ASC")
+    List<Enrollment> findByCourseIdWithStudent(@Param("courseId") Integer courseId);
+
+    @Query("SELECT e FROM Enrollment e JOIN FETCH e.student s WHERE e.course.id = :courseId AND e.enrolledAt >= :startDate AND e.enrolledAt <= :endDate ORDER BY e.enrolledAt ASC")
+    List<Enrollment> findByCourseIdAndEnrolledAtBetweenWithStudent(
+            @Param("courseId") Integer courseId,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
 }

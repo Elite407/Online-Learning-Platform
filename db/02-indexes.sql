@@ -265,3 +265,14 @@ CREATE INDEX IF NOT EXISTS idx_refund_exception_queue
 CREATE INDEX IF NOT EXISTS idx_refund_exception_order
     ON webhook_events (substring(event_id, 11)) WHERE event_type = 'refund.exception.request';
 CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email));
+
+-- Step 58 / FR-I45: Course Completion and Engagement Metrics Indexes
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_lecture_completed
+    ON lecture_progress (lecture_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_student_completed
+    ON lecture_progress (student_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_lesson_completed
+    ON lesson_progress (lesson_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_student_completed
+    ON lesson_progress (student_id, completed_at);
+
