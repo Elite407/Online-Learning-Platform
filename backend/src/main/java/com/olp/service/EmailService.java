@@ -33,8 +33,23 @@ public class EmailService {
     @Value("${spring.mail.username:}")
     private String senderEmail;
 
+    @Value("${app.mail.fail-on-unconfigured:false}")
+    private boolean failOnUnconfigured = false;
+
     public EmailService(JavaMailSender mailSender) {
         this.mailSender = mailSender;
+    }
+
+    public boolean isSmtpConfigured() {
+        return senderEmail != null && !senderEmail.isBlank();
+    }
+
+    public void setSenderEmail(String senderEmail) {
+        this.senderEmail = senderEmail;
+    }
+
+    public void setFailOnUnconfigured(boolean failOnUnconfigured) {
+        this.failOnUnconfigured = failOnUnconfigured;
     }
 
     /**
@@ -62,8 +77,12 @@ public class EmailService {
     }
 
     public void sendOtpEmail(String toEmail, String name, String otpCode, String purpose, int expiryMinutes) {
-        if (senderEmail == null || senderEmail.isBlank()) {
+        if (!isSmtpConfigured()) {
             log.warn("[EmailService] No SMTP username configured in application.properties. Email not dispatched to SMTP network.");
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException(
+                        "Email delivery service is currently not configured. Please contact system administrator.", false);
+            }
             return;
         }
 
@@ -1334,8 +1353,12 @@ public class EmailService {
      * Sends a password reset link to the user's real email address.
      */
     public void sendPasswordResetLinkEmail(String toEmail, String name, String resetLink, int expiryMinutes) {
-        if (senderEmail == null || senderEmail.isBlank()) {
+        if (!isSmtpConfigured()) {
             log.warn("[EmailService] No SMTP username configured. Dispatching reset link to log stream: {}", resetLink);
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException(
+                        "Email delivery service is currently not configured. Please contact system administrator.", false);
+            }
             return;
         }
 
@@ -1352,8 +1375,14 @@ public class EmailService {
 
             mailSender.send(message);
             log.info("[EmailService] Successfully sent password reset link email to: {}", toEmail);
+        } catch (org.springframework.mail.MailSendException e) {
+            log.error("[EmailService] SMTP delivery rejection for {}: {}", toEmail, e.getMessage());
+            throw new com.olp.exception.MailDeliveryException("Email delivery failed: mail server rejected the recipient address.", e);
         } catch (Exception e) {
             log.warn("[EmailService] Failed to dispatch email via SMTP (will continue with link logged): {}", e.getMessage());
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException("Email delivery failed: " + e.getMessage(), e);
+            }
         }
     }
 
