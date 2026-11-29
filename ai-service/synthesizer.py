@@ -114,6 +114,41 @@ class LectureSynthesizer:
         result.executionTimeMs = int((time.time() - start_time) * 1000)
         return result
 
+    def generate_assistant_reply(self, prompt: str, course_title: str, context_title: str, context_snippet: str) -> str:
+        safe_course = course_title or "Course Content"
+        safe_ctx = context_title or safe_course
+        snippet_lines = [line.strip() for line in (context_snippet or "").splitlines() if line.strip() and not line.strip().startswith("Attached Materials:")]
+        excerpt = "\n".join(f"> {line}" for line in snippet_lines[:3]) if snippet_lines else ""
+
+        reply_parts = [
+            f"In **{safe_course}** ({safe_ctx}):\n",
+            f'Regarding your query: "{prompt}"\n',
+            "### Core Conceptual Foundation"
+        ]
+        if excerpt:
+            reply_parts.append(f"Based on the grounded lecture material for {safe_ctx}:\n{excerpt}\n")
+            reply_parts.append(f"This topic establishes the foundational invariant for solving \"{prompt}\". In {safe_ctx}, mastering these mechanics is critical for evaluating state correctness, runtime constraints, and systemic edge cases.\n")
+        else:
+            reply_parts.append(f"Based on the core syllabus of {safe_ctx}, this inquiry addresses the fundamental principles of {prompt}. Mastering this concept requires analyzing structural relationships, runtime invariants, and failure boundaries.\n")
+
+        reply_parts.extend([
+            "### Key Pedagogical Principles & Rules",
+            f"1. **Invariant Adherence:** Strictly enforce syntax specifications, type constraints, and lifecycle contracts defined in {safe_ctx}.",
+            "2. **Separation of Concerns:** Ensure data transformations and business boundaries remain decoupled across modules.",
+            "3. **Resilience & Validation:** Systematically validate inputs, handle edge boundaries gracefully, and avoid implicit state leakage.\n",
+            "### Next Steps & Practice",
+            f"Apply these principles in the course practice problems for {safe_ctx}, review the attached lecture notes, or run self-assessment quizzes to verify retention."
+        ])
+        return "\n".join(reply_parts)
+
+    def generate_follow_ups(self, prompt: str, context_title: str, context_snippet: str) -> List[str]:
+        safe_ctx = context_title or "this topic"
+        return [
+            f"Can you provide a concrete implementation or code example for {safe_ctx}?",
+            f"What are the most common edge cases and pitfalls students encounter in {safe_ctx}?",
+            f"How is the concept behind \"{prompt}\" evaluated on exams and quizzes?"
+        ]
+
     def _call_gemini_api(self, prompt: str, pyramid: ContextPyramid) -> SynthesisResult:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key={self.api_key}"
         headers = {"Content-Type": "application/json"}

@@ -58,6 +58,21 @@ class TestFlaskAiApp(unittest.TestCase):
         response = self.client.post("/synthesize", data="", content_type="application/json")
         self.assertEqual(response.status_code, 400)
 
+    def test_assistant_endpoint(self):
+        payload = {
+            "prompt": "What is slow start?",
+            "courseTitle": "Computer Networks",
+            "contextTitle": "TCP Congestion Control",
+            "contextSnippet": "TCP slow start doubles congestion window every RTT."
+        }
+        response = self.client.post("/assistant", json=payload)
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertIn("response", data)
+        self.assertIn("TCP Congestion Control", data["response"])
+        self.assertIn("followUps", data)
+        self.assertTrue(len(data["followUps"]) >= 1)
+
 
 if __name__ == "__main__":
     unittest.main()
