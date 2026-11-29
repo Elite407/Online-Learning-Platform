@@ -35,6 +35,8 @@ public class AuthService {
     private final JwtUtil jwtUtil;
     private final TokenBlacklistService tokenBlacklistService;
     private final EmailService emailService;
+    @Autowired(required = false)
+    private com.olp.security.UserSecurityIdentityCache userCache;
 
     @Value("${app.public-api-url:${PUBLIC_API_URL:http://localhost:8080}}")
     private String publicApiUrl = "http://localhost:8080";
@@ -341,6 +343,9 @@ public class AuthService {
         // Encode password with BCrypt
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
+        if (userCache != null) {
+            userCache.invalidate(user.getId());
+        }
 
         // Mark single-use token as consumed
         if (tokenBlacklistService != null) {

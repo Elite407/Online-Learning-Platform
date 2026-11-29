@@ -68,6 +68,8 @@ private EnrollmentRepository enrollmentRepository;
 
 @Autowired(required = false)
 private PaymentRepository paymentRepository;
+@Autowired(required = false)
+private com.olp.security.UserSecurityIdentityCache userCache;
 
     @Value("${app.public-api-url:${PUBLIC_API_URL:http://localhost:8080}}")
     private String publicApiUrl = "http://localhost:8080";
@@ -235,6 +237,9 @@ private PaymentRepository paymentRepository;
       }
 
       user = userRepository.save(user);
+      if (userCache != null) {
+          userCache.invalidate(user.getId());
+      }
       String afterState = String.format("name=%s, email=%s, role=%s",
               user.getName(), user.getEmail(), user.getRole());
 
@@ -325,6 +330,9 @@ private PaymentRepository paymentRepository;
         String prevStatus = user.getAccountStatus();
         user.setAccountStatus("active");
         user = userRepository.save(user);
+        if (userCache != null) {
+            userCache.invalidate(user.getId());
+        }
 
         if (adminAuditService != null) {
             adminAuditService.recordLog("INSTRUCTOR_APPROVED", "USER", String.valueOf(user.getId()),
@@ -355,6 +363,9 @@ private PaymentRepository paymentRepository;
         String prevStatus = user.getAccountStatus();
         user.setAccountStatus("rejected");
         user = userRepository.save(user);
+        if (userCache != null) {
+            userCache.invalidate(user.getId());
+        }
 
         if (adminAuditService != null) {
             adminAuditService.recordLog("INSTRUCTOR_REJECTED", "USER", String.valueOf(user.getId()),
@@ -385,6 +396,9 @@ private PaymentRepository paymentRepository;
         String prevStatus = user.getAccountStatus();
         user.setAccountStatus("suspended");
         user = userRepository.save(user);
+        if (userCache != null) {
+            userCache.invalidate(user.getId());
+        }
 
         if (adminAuditService != null) {
             adminAuditService.recordLog("USER_SUSPENDED", "USER", String.valueOf(user.getId()),
@@ -412,6 +426,9 @@ private PaymentRepository paymentRepository;
         }
         user.setAccountStatus("active");
         user = userRepository.save(user);
+        if (userCache != null) {
+            userCache.invalidate(user.getId());
+        }
 
         if (adminAuditService != null) {
             adminAuditService.recordLog("USER_ACTIVATED", "USER", String.valueOf(user.getId()),
@@ -436,6 +453,9 @@ private PaymentRepository paymentRepository;
         String details = "Deleted user: " + user.getName() + " (" + user.getEmail() + ", role: " + user.getRole() + ")";
         String prevStatus = user.getAccountStatus();
         userRepository.delete(user);
+        if (userCache != null) {
+            userCache.invalidate(userId);
+        }
 
         if (adminAuditService != null) {
             adminAuditService.recordLog("USER_DELETED", "USER", String.valueOf(userId),
