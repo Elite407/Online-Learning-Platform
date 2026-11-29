@@ -320,3 +320,7 @@ CREATE INDEX IF NOT EXISTS idx_ai_synthesis_instructor ON ai_lecture_syntheses(i
 CREATE INDEX IF NOT EXISTS idx_ai_synthesis_review_status ON ai_lecture_syntheses(review_status);
 CREATE INDEX IF NOT EXISTS idx_ai_synthesis_published ON ai_lecture_syntheses(lesson_id, published_to_students);
 
+-- Two-Factor Tokens & Study Sessions Indexes (FR-A06, FR-S52)
+CREATE INDEX IF NOT EXISTS idx_two_factor_tokens_user_id ON two_factor_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_student_study_sessions_student_start ON student_study_sessions(student_id, starts_at_utc);
+
