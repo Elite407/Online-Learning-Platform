@@ -155,4 +155,31 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
     );
     @Query("SELECT c.status, COUNT(c) FROM Course c GROUP BY c.status")
     List<Object[]> countCoursesByStatus();
+
+    @Query(
+        value = "SELECT c FROM Course c LEFT JOIN FETCH c.instructor WHERE " +
+                "c.status = com.olp.entity.CourseStatus.PUBLISHED AND c.isDeleted = false AND " +
+                "(:search IS NULL OR " +
+                "LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+                "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+                "ORDER BY c.id ASC"
+    )
+    List<Course> findPublishedCourses(@Param("search") String search);
+
+    @Query(
+        value = "SELECT c FROM Course c LEFT JOIN FETCH c.instructor WHERE " +
+                "c.status = com.olp.entity.CourseStatus.PUBLISHED AND c.isDeleted = false AND " +
+                "(:search IS NULL OR " +
+                "LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+                "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', :search, '%')))",
+        countQuery = "SELECT COUNT(c) FROM Course c WHERE " +
+                     "c.status = com.olp.entity.CourseStatus.PUBLISHED AND c.isDeleted = false AND " +
+                     "(:search IS NULL OR " +
+                     "LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+                     "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', :search, '%')))"
+    )
+    Page<Course> findPublishedCourses(
+        @Param("search") String search,
+        Pageable pageable
+    );
 }
