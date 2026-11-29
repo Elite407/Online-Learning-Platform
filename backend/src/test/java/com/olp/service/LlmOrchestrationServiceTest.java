@@ -82,4 +82,46 @@ class LlmOrchestrationServiceTest {
         assertNotNull(response.getExecutiveSummary());
         assertNotNull(response.getFullStudyGuideMarkdown());
     }
+
+    @Test
+    void testGenerateAssistantResponse_WithGroundedSnippet_ReturnsStructuredReply() {
+        String prompt = "What are the fault tolerance bounds for consensus?";
+        String courseTitle = "Distributed Systems";
+        String contextTitle = "Consensus State Machines";
+        String contextSnippet = "Lesson: Consensus State Machines\nTranscript/Content: 00:05:00 - Quorum size requires floor(N/2) + 1 nodes.";
+
+        String reply = orchestrationService.generateAssistantResponse(prompt, courseTitle, contextTitle, contextSnippet);
+
+        assertNotNull(reply);
+        assertTrue(reply.contains("Distributed Systems"));
+        assertTrue(reply.contains("Consensus State Machines"));
+        assertTrue(reply.contains("Quorum size requires floor(N/2) + 1 nodes"));
+        assertTrue(reply.contains("Key Pedagogical Principles & Rules"));
+    }
+
+    @Test
+    void testGenerateFollowUps_ReturnsContextualQuestions() {
+        var followUps = orchestrationService.generateFollowUps("Explain 2PC", "Two-Phase Commit", "2PC ensures atomic commit");
+
+        assertNotNull(followUps);
+        assertEquals(3, followUps.size());
+        assertTrue(followUps.get(0).contains("Two-Phase Commit"));
+    }
+
+    @Test
+    void testGenerateContextualSummary_ReturnsPopulatedSummaryDto() {
+        var summaryRes = orchestrationService.generateContextualSummary(
+                42, "LECTURE", 101, "Paxos Protocol", "Paxos guarantees safety under asynchronous network partitions."
+        );
+
+        assertNotNull(summaryRes);
+        assertEquals(42, summaryRes.getCourseId());
+        assertEquals("LECTURE", summaryRes.getSourceType());
+        assertEquals(101, summaryRes.getSourceId());
+        assertEquals("Paxos Protocol", summaryRes.getSourceTitle());
+        assertNotNull(summaryRes.getSummary());
+        assertTrue(summaryRes.getSummary().contains("Paxos Protocol"));
+        assertFalse(summaryRes.getKeyTakeaways().isEmpty());
+        assertFalse(summaryRes.getSuggestedReviewTopics().isEmpty());
+    }
 }
