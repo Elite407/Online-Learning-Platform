@@ -96,6 +96,14 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse(ex.getStatusCode().value(), reason));
     }
 
+    @ExceptionHandler(MailDeliveryException.class)
+    public ResponseEntity<ErrorResponse> handleMailDelivery(MailDeliveryException ex) {
+        HttpStatus status = ex.isSmtpConfigured() ? HttpStatus.BAD_GATEWAY : HttpStatus.SERVICE_UNAVAILABLE;
+        return ResponseEntity
+                .status(status)
+                .body(new ErrorResponse(status.value(), ex.getMessage()));
+    }
+
     /**
      * Fallback catch-all exception handler.
      * Captures any uncaught runtime/checked exception, logs with traceId, and returns 500.

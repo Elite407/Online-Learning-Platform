@@ -43,4 +43,13 @@ app.async.queue-capacity=${ASYNC_QUEUE_CAPACITY:100}
 app.async.thread-name-prefix=olp-async-
 app.async.await-termination-seconds=30
 
+# Email Delivery Policy (fail fast on unconfigured SMTP in production)
+app.mail.fail-on-unconfigured=${FAIL_ON_UNCONFIGURED_MAIL:false}
+
+# User Security Identity Cache
+app.auth.cache-ttl-seconds=${AUTH_CACHE_TTL_SECONDS:180}
+app.auth.cache-max-capacity=${AUTH_CACHE_MAX_CAPACITY:10000}
+
+
+
 

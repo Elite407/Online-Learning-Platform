@@ -74,4 +74,25 @@ class JwtAuthenticationFilterTest {
         assertNotNull(SecurityContextHolder.getContext().getAuthentication());
         verify(chain).doFilter(request, response);
     }
+
+    @Test
+    void subsequentRequestsWithinTtlUseCachedIdentityWithoutExtraDatabaseQueries() throws Exception {
+        givenUserWithStatus("active");
+
+        // First request: hits database repository
+        filter.doFilter(request, response, chain);
+        verify(userRepository, times(1)).findById(5);
+
+        // Second request with same user: served from cache
+        MockHttpServletRequest request2 = new MockHttpServletRequest();
+        request2.addHeader("Authorization", "Bearer token");
+        MockHttpServletResponse response2 = new MockHttpServletResponse();
+        FilterChain chain2 = mock(FilterChain.class);
+
+        filter.doFilter(request2, response2, chain2);
+
+        // Database lookup remains 1 because of user cache
+        verify(userRepository, times(1)).findById(5);
+        verify(chain2).doFilter(request2, response2);
+    }
 }

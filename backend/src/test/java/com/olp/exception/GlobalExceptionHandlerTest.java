@@ -139,4 +139,17 @@ class GlobalExceptionHandlerTest {
         assertEquals(400, resEmpty.getStatusCode().value());
         assertEquals("Validation failed", resEmpty.getBody().getError());
     }
+
+    @Test
+    void handleMailDelivery_UnconfiguredReturns503_ConfiguredReturns502() {
+        ResponseEntity<ErrorResponse> resUnconf = handler.handleMailDelivery(
+                new MailDeliveryException("SMTP not configured", false));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, resUnconf.getStatusCode());
+        assertEquals("SMTP not configured", resUnconf.getBody().getError());
+
+        ResponseEntity<ErrorResponse> resConf = handler.handleMailDelivery(
+                new MailDeliveryException("Mail server down", true));
+        assertEquals(HttpStatus.BAD_GATEWAY, resConf.getStatusCode());
+        assertEquals("Mail server down", resConf.getBody().getError());
+    }
 }
