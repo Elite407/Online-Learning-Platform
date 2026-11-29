@@ -9,8 +9,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer> {
@@ -49,6 +51,9 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer>
 
     @Query("SELECT e.course.id, COUNT(e) FROM Enrollment e WHERE e.course.id IN :courseIds GROUP BY e.course.id")
     List<Object[]> countEnrollmentsByCourseIds(@Param("courseIds") List<Integer> courseIds);
+
+    @Query("SELECT e.course.id FROM Enrollment e WHERE e.student.id = :studentId AND e.course.id IN :courseIds")
+    Set<Integer> findEnrolledCourseIds(@Param("studentId") Integer studentId, @Param("courseIds") Collection<Integer> courseIds);
 
     @Query("SELECT e.student FROM Enrollment e WHERE e.course.id = :courseId ORDER BY e.enrolledAt ASC")
     List<User> findEnrolledStudentsByCourseId(@Param("courseId") Integer courseId);
