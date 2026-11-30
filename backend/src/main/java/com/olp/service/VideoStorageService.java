@@ -1,7 +1,9 @@
 package com.olp.service;
 
+import com.olp.service.storage.ObjectStorageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,7 +21,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Storage service handling chunked, resumable file operations on disk.
+ * Storage service handling chunked, resumable file operations on disk and cloud object storage.
  */
 @Service
 public class VideoStorageService {
@@ -28,16 +30,25 @@ public class VideoStorageService {
 
     private final Path videoRootLocation;
     private final Path tempRootLocation;
+    private final ObjectStorageService objectStorageService;
 
-    public VideoStorageService(@Value("${app.upload.dir:uploads}") String uploadDir) {
+    @Autowired
+    public VideoStorageService(
+            @Value("${app.upload.dir:uploads}") String uploadDir,
+            ObjectStorageService objectStorageService) {
         this.videoRootLocation = Paths.get(uploadDir, "videos").toAbsolutePath().normalize();
         this.tempRootLocation = this.videoRootLocation.resolve("temp");
+        this.objectStorageService = objectStorageService;
         try {
             Files.createDirectories(this.videoRootLocation);
             Files.createDirectories(this.tempRootLocation);
         } catch (IOException e) {
             logger.warn("Could not initialize video upload directories: {}", e.getMessage());
         }
+    }
+
+    public VideoStorageService(String uploadDir) {
+        this(uploadDir, null);
     }
 
     public void initSession(String uploadId) throws IOException {
@@ -96,6 +107,16 @@ public class VideoStorageService {
 
         // Clean up temp chunk files
         cleanSession(uploadId);
+
+        // Upload/persist assembled raw video to cloud object storage when available
+        if (objectStorageService != null) {
+            try (InputStream is = Files.newInputStream(destinationFile)) {
+                String key = "videos/" + safeName;
+                objectStorageService.upload(key, is, Files.size(destinationFile), "video/mp4");
+            } catch (Exception e) {
+                logger.warn("Could not copy assembled video to object storage: {}", e.getMessage());
+            }
+        }
 
         return destinationFile.toString().replace('\\', '/');
     }

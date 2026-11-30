@@ -57,6 +57,19 @@ app.mail.fail-on-unconfigured=${FAIL_ON_UNCONFIGURED_MAIL:false}
 app.auth.cache-ttl-seconds=${AUTH_CACHE_TTL_SECONDS:180}
 app.auth.cache-max-capacity=${AUTH_CACHE_MAX_CAPACITY:10000}
 
+# Cloud Object Storage (Issue #277, FR-I13, FR-I14)
+# Provider options: local (default, filesystem with HMAC presigned simulation), s3 (AWS S3), r2 (Cloudflare R2)
+app.storage.provider=${STORAGE_PROVIDER:local}
+app.storage.upload-dir=${STORAGE_UPLOAD_DIR:uploads}
+app.storage.public-base-url=${STORAGE_PUBLIC_BASE_URL:}
+app.storage.s3.endpoint=${S3_ENDPOINT:}
+app.storage.s3.region=${S3_REGION:us-east-1}
+app.storage.s3.bucket-name=${S3_BUCKET_NAME:}
+app.storage.s3.access-key=${S3_ACCESS_KEY:}
+app.storage.s3.secret-key=${S3_SECRET_KEY:}
+app.storage.s3.path-style-access=${S3_PATH_STYLE_ACCESS:false}
+
+
 
 
 

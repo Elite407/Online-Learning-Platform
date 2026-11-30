@@ -1,7 +1,10 @@
 package com.olp.service;
 
+import com.olp.service.storage.LocalStorageService;
+import com.olp.service.storage.ObjectStorageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -18,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -41,9 +45,14 @@ public class FileStorageService {
             "image/webp");
 
     private final Path rootLocation;
+    private final ObjectStorageService objectStorageService;
 
-    public FileStorageService(@Value("${app.upload.dir:uploads}") String uploadDir) {
+    @Autowired
+    public FileStorageService(
+            @Value("${app.upload.dir:uploads}") String uploadDir,
+            ObjectStorageService objectStorageService) {
         this.rootLocation = Paths.get(uploadDir).toAbsolutePath().normalize();
+        this.objectStorageService = objectStorageService;
         try {
             Files.createDirectories(this.rootLocation);
             Files.createDirectories(this.rootLocation.resolve("profile-pictures"));
@@ -51,6 +60,10 @@ public class FileStorageService {
         } catch (IOException e) {
             logger.warn("Could not initialize upload storage directories: {}", e.getMessage());
         }
+    }
+
+    public FileStorageService(String uploadDir) {
+        this(uploadDir, new LocalStorageService(uploadDir));
     }
 
     /**
@@ -129,10 +142,14 @@ public class FileStorageService {
 
         String sanitizedBase = sanitizeFileName(file.getOriginalFilename());
         String uniqueFileName = UUID.randomUUID() + "_" + sanitizedBase;
+        String key = "profile-pictures/" + instructorId + "/" + uniqueFileName;
+
+        if (objectStorageService != null) {
+            return objectStorageService.upload(key, file);
+        }
 
         Path targetDir = rootLocation.resolve("profile-pictures").resolve(String.valueOf(instructorId));
-        return saveFileToDisk(file, targetDir, uniqueFileName,
-                "profile-pictures/" + instructorId + "/" + uniqueFileName);
+        return saveFileToDisk(file, targetDir, uniqueFileName, key);
     }
 
     /**
@@ -144,15 +161,24 @@ public class FileStorageService {
 
         String sanitizedBase = sanitizeFileName(file.getOriginalFilename());
         String uniqueFileName = UUID.randomUUID() + "_" + sanitizedBase;
+        String key = "credentials/" + instructorId + "/" + uniqueFileName;
+
+        if (objectStorageService != null) {
+            return objectStorageService.upload(key, file);
+        }
 
         Path targetDir = rootLocation.resolve("credentials").resolve(String.valueOf(instructorId));
-        return saveFileToDisk(file, targetDir, uniqueFileName, "credentials/" + instructorId + "/" + uniqueFileName);
+        return saveFileToDisk(file, targetDir, uniqueFileName, key);
     }
 
     /**
      * Loads a stored file as a Spring Resource for streaming/downloading.
      */
     public Resource loadFileAsResource(String relativePath) {
+        if (objectStorageService != null && objectStorageService.exists(relativePath)) {
+            return objectStorageService.loadAsResource(relativePath);
+        }
+
         try {
             Path filePath = rootLocation.resolve(relativePath).normalize();
 
@@ -164,6 +190,8 @@ public class FileStorageService {
             Resource resource = new UrlResource(filePath.toUri());
             if (resource.exists() && resource.isReadable()) {
                 return resource;
+            } else if (objectStorageService != null) {
+                return objectStorageService.loadAsResource(relativePath);
             } else {
                 throw new IllegalArgumentException("File not found or unreadable: " + relativePath);
             }
@@ -173,11 +201,14 @@ public class FileStorageService {
     }
 
     /**
-     * Deletes a physical file from disk storage.
+     * Deletes a physical file from disk or cloud storage.
      */
     public void deleteFile(String relativePath) {
         if (relativePath == null || relativePath.isBlank()) {
             return;
+        }
+        if (objectStorageService != null) {
+            objectStorageService.delete(relativePath);
         }
         try {
             Path filePath = rootLocation.resolve(relativePath).normalize();
