@@ -171,7 +171,7 @@ class OtpAuthServiceTest {
 
         @Test
         void testSendRegistrationOtp_PendingUserExists_UpdatesDetailsInsteadOfCreating() {
-                User pending = user(8, "pending@gmail.com", "instructor", "pending");
+                User pending = user(8, "pending@gmail.com", "student", "pending");
                 when(userRepository.findByEmail("pending@gmail.com")).thenReturn(Optional.of(pending));
                 when(passwordEncoder.encode("newpw")).thenReturn("newhash");
                 when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
@@ -440,13 +440,11 @@ class OtpAuthServiceTest {
         }
 
         @Test
-        void testSendPasswordResetOtp_UnknownEmail_ThrowsNotFound() {
+        void testSendPasswordResetOtp_UnknownEmail_ReturnsGenericReceipt() {
                 when(userRepository.findByEmail("ghost@example.com")).thenReturn(Optional.empty());
 
-                ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
-                                () -> otpAuthService.sendPasswordResetOtp("ghost@example.com"));
-
-                assertTrue(ex.getMessage().contains("No account is registered"));
+                assertTrue(otpAuthService.sendPasswordResetOtp("ghost@example.com").getMessage().contains("If your account is eligible"));
+                verifyNoInteractions(tokenRepository, emailService);
         }
 
         @ParameterizedTest
@@ -455,14 +453,11 @@ class OtpAuthServiceTest {
                         "suspended|Your account has been suspended. Please contact support",
                         "rejected|Your instructor application was rejected",
                         "SUSPENDED|Your account has been suspended. Please contact support" })
-        void testSendPasswordResetOtp_BlockedStatuses_ThrowAccountStatusException(String status, String message) {
+        void testSendPasswordResetOtp_BlockedStatuses_ReturnGenericReceipt(String status, String message) {
                 when(userRepository.findByEmail("acct@example.com"))
                                 .thenReturn(Optional.of(user(4, "acct@example.com", "instructor", status)));
 
-                AccountStatusException ex = assertThrows(AccountStatusException.class,
-                                () -> otpAuthService.sendPasswordResetOtp("acct@example.com"));
-
-                assertEquals(message, ex.getMessage());
+                assertTrue(otpAuthService.sendPasswordResetOtp("acct@example.com").getMessage().contains("If your account is eligible"));
                 verifyNoInteractions(tokenRepository, emailService);
         }
 
@@ -481,19 +476,19 @@ class OtpAuthServiceTest {
                 assertFreshToken(captor.getValue(), active, "PASSWORD_RESET", before, after);
                 verify(emailService).sendOtpEmail("acct@example.com", "Test User",
                                 captor.getValue().getOtpCode(), "Password Reset", 10);
-                assertEquals("OTP sent to your registered email address. It is valid for 10 minutes.",
+                assertEquals("If your account is eligible, you will receive a reset code valid for 10 minutes.",
                                 response.getMessage());
                 assertEquals("ac***@example.com", response.getMaskedEmail());
         }
 
         @Test
-        void testSendPasswordResetOtp_UnrecognisedStatusIsNotBlocked() {
+        void testSendPasswordResetOtp_UnrecognisedStatusDoesNotIssueCode() {
                 User odd = user(4, "acct@example.com", "student", "active-ish");
                 when(userRepository.findByEmail("acct@example.com")).thenReturn(Optional.of(odd));
 
                 assertDoesNotThrow(() -> otpAuthService.sendPasswordResetOtp("acct@example.com"));
 
-                verify(tokenRepository).save(any(TwoFactorToken.class));
+                verifyNoInteractions(tokenRepository, emailService);
         }
 
         // =====================================================================

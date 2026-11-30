@@ -60,3 +60,7 @@ app.auth.cache-max-capacity=${AUTH_CACHE_MAX_CAPACITY:10000}
 
 
 
+
+# Shared OTP request throttling
+spring.data.redis.url=${AUTH_REDIS_URL:redis://localhost:6379}
+app.auth.trusted-proxy=${AUTH_TRUSTED_PROXY:}
