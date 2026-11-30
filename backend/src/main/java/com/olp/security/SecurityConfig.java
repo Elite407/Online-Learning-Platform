@@ -73,6 +73,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/courses", "/api/courses/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/certificates", "/api/certificates/**").permitAll()
                         .requestMatchers("/api/payments/webhook", "/api/webhooks/**", "/api/videos/webhook/**").permitAll()
+                        .requestMatchers("/media/**", "/api/media/**", "/api/storage/files/**", "/api/storage/presigned/**").permitAll()
                         .requestMatchers("/api/payments/simulator/**", "/api/payments/wallet/add-reward").hasRole("admin")
                         .requestMatchers("/api/payments/admin/**", "/api/payments/coupons/admin/**", "/api/payments/instructor/admin/**").hasRole("admin") 
                         .requestMatchers("/api/payments/**").authenticated()
