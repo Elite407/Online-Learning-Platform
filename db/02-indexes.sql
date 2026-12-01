@@ -324,3 +324,13 @@ CREATE INDEX IF NOT EXISTS idx_ai_synthesis_published ON ai_lecture_syntheses(le
 CREATE INDEX IF NOT EXISTS idx_two_factor_tokens_user_id ON two_factor_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_student_study_sessions_student_start ON student_study_sessions(student_id, starts_at_utc);
 
+-- Step 58 / FR-I45: Course Completion and Engagement Metrics Indexes
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_lecture_completed
+    ON lecture_progress (lecture_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_student_completed
+    ON lecture_progress (student_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_lesson_completed
+    ON lesson_progress (lesson_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_student_completed
+    ON lesson_progress (student_id, completed_at);
+
