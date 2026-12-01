@@ -42,4 +42,21 @@ public interface LectureMaterialRepository extends JpaRepository<LectureMaterial
 
     @Query("SELECT m FROM LectureMaterial m WHERE m.lectureId = :lectureId AND m.deletedAt IS NULL AND (m.isReleased = true OR m.releaseAt IS NULL OR m.releaseAt <= :now) ORDER BY m.orderIndex ASC, m.id ASC")
     List<LectureMaterial> findAvailableByLectureId(@Param("lectureId") Integer lectureId, @Param("now") java.time.LocalDateTime now);
+
+    @Query("SELECT m FROM LectureMaterial m WHERE m.deletedAt IS NULL")
+    List<LectureMaterial> findAllActiveMaterials();
+
+    @Query("SELECT m FROM LectureMaterial m WHERE m.deletedAt IS NULL AND (" +
+           "(m.lectureId IS NOT NULL AND m.lectureId IN (SELECT l.id FROM Lecture l WHERE l.course.id = :courseId)) OR " +
+           "(m.moduleId IS NOT NULL AND m.moduleId IN (SELECT cm.id FROM CourseModule cm WHERE cm.course.id = :courseId)) OR " +
+           "(m.lessonId IS NOT NULL AND m.lessonId IN (SELECT les.id FROM Lesson les JOIN les.section s JOIN s.module m2 WHERE m2.course.id = :courseId))" +
+           ")")
+    List<LectureMaterial> findActiveMaterialsByCourseId(@Param("courseId") Integer courseId);
+
+    @Query("SELECT CASE WHEN COUNT(m) > 0 THEN true ELSE false END FROM LectureMaterial m WHERE m.id = :materialId AND m.deletedAt IS NULL AND (" +
+           "(m.lectureId IS NOT NULL AND m.lectureId IN (SELECT l.id FROM Lecture l WHERE l.course.id = :courseId)) OR " +
+           "(m.moduleId IS NOT NULL AND m.moduleId IN (SELECT cm.id FROM CourseModule cm WHERE cm.course.id = :courseId)) OR " +
+           "(m.lessonId IS NOT NULL AND m.lessonId IN (SELECT les.id FROM Lesson les JOIN les.section s JOIN s.module m2 WHERE m2.course.id = :courseId))" +
+           ")")
+    boolean existsByIdAndCourseId(@Param("materialId") Integer materialId, @Param("courseId") Integer courseId);
 }
