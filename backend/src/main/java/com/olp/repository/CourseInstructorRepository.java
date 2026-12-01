@@ -10,7 +10,6 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
-@Repository
 public interface CourseInstructorRepository extends JpaRepository<CourseInstructor, Integer> {
 
     @Query("SELECT ci FROM CourseInstructor ci WHERE ci.course.id = :courseId ORDER BY ci.id ASC")

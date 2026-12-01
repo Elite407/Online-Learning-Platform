@@ -6,6 +6,7 @@
 -- users: look up by email during login
 -- (The UNIQUE constraint on email already creates an implicit index,
 --  so we do NOT need a separate index on users.email)
+CREATE INDEX IF NOT EXISTS idx_users_phone_number ON users(phone_number);
 
 -- courses: list all courses by a specific instructor
 CREATE INDEX idx_courses_instructor_id ON courses(instructor_id);
@@ -332,6 +333,16 @@ CREATE INDEX IF NOT EXISTS idx_adaptive_served_session_order ON adaptive_served_
 -- Two-Factor Tokens & Study Sessions Indexes (FR-A06, FR-S52)
 CREATE INDEX IF NOT EXISTS idx_two_factor_tokens_user_id ON two_factor_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_student_study_sessions_student_start ON student_study_sessions(student_id, starts_at_utc);
+
+-- Step 58 / FR-I45: Course Completion and Engagement Metrics Indexes
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_lecture_completed
+    ON lecture_progress (lecture_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_student_completed
+    ON lecture_progress (student_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_lesson_completed
+    ON lesson_progress (lesson_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_student_completed
+    ON lesson_progress (student_id, completed_at);
 
 -- Step 42 / FR-I63: Enrolled Student Roster Indexes
 CREATE INDEX IF NOT EXISTS idx_enrollments_course_enrolled_at
