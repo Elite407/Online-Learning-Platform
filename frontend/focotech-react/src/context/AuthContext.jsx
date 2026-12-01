@@ -75,7 +75,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   // ── Register ──────────────────────────────────────────────────────────────
-  const register = useCallback(async (name, email, password, role = 'student', extra = {}) => {
+  const register = useCallback(async (name, email, password, role = 'student', extra = {}, deferSession = false) => {
     setLoading(true);
     setError(null);
     try {
@@ -86,11 +86,11 @@ export function AuthProvider({ children }) {
       const { token: jwt, user: userData, message, verificationLink } = res.data;
       
       // For pending instructors, do not auto-login to active dashboard
-      if (role !== 'instructor' || (userData && userData.accountStatus === 'active')) {
+      if (!deferSession && (role !== 'instructor' || (userData && userData.accountStatus === 'active'))) {
         setToken(jwt);
         setUser(userData);
       }
-      return { success: true, message, user: userData, verificationLink };
+      return { success: true, message, user: userData, token: jwt, verificationLink };
     } catch (err) {
       const msg =
         authErrorMessage(err, 'Registration failed. Please try again.');
