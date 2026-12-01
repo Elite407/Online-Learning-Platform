@@ -86,7 +86,7 @@ public class SecurityConfig {
                                                          "/api/instructors/{id:[0-9]+}/picture",
                                                          "/api/instructor/{id:[0-9]+}/picture").permitAll()
                         // Admin endpoints require ROLE_admin
-                        .requestMatchers("/api/admin/**").hasRole("admin")
+                        .requestMatchers("/api/admin/**").hasAnyRole("admin", "sub_admin")
 
                         // Instructor endpoints require instructor or admin role
                         .requestMatchers("/api/instructor/**", "/api/instructors/**").hasAnyRole("instructor", "admin")

@@ -5,6 +5,10 @@ import com.olp.dto.ErrorResponse;
 import com.olp.entity.User;
 import com.olp.exception.AccountStatusException;
 import com.olp.repository.UserRepository;
+import com.olp.entity.AdminRoleAssignment;
+import com.olp.repository.AdminRoleAssignmentRepository;
+import java.util.ArrayList;
+import java.util.Arrays;
 import com.olp.service.TokenBlacklistService;
 
 import jakarta.servlet.FilterChain;
@@ -30,6 +34,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
     private final TokenBlacklistService tokenBlacklistService;
+    @Autowired(required = false)
+    private AdminRoleAssignmentRepository adminRoleAssignmentRepository;
     private final UserSecurityIdentityCache userCache;
 
     @Autowired
@@ -107,7 +113,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String purpose = jwtUtil.getPurposeFromToken(token);
-        if (!"ACCESS".equals(purpose) || !java.util.Set.of("student", "instructor", "admin").contains(role)) {
+        if (!"ACCESS".equals(purpose) || !java.util.Set.of("student", "instructor", "admin", "sub_admin").contains(role)) {
             SecurityContextHolder.clearContext();
             writeUnauthorized(response, "A login token is required");
             return;
@@ -149,13 +155,33 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         // The "ROLE_" prefix is a Spring Security convention.
         // Person 3 uses @PreAuthorize("hasRole('instructor')") — Spring adds the prefix
         // automatically.
-        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                user,
-                null,
-                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole())));
+        List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+      String effectiveRole = (user.getRole() != null && !user.getRole().isBlank()) ? user.getRole() : role;
+        authorities.add(new SimpleGrantedAuthority("ROLE_" + effectiveRole));
 
+      if (("admin".equalsIgnoreCase(effectiveRole) || "sub_admin".equalsIgnoreCase(effectiveRole))
+              && adminRoleAssignmentRepository != null) {
+          AdminRoleAssignment assignment = adminRoleAssignmentRepository.findByUserId(user.getId()).orElse(null);
+          if (assignment != null) {
+              if (!assignment.isActive()) {
+                  SecurityContextHolder.clearContext();
+                  writeForbidden(response, "Administrative privileges have been revoked");
+                  return;
+              }
+              if (assignment.getPermissions() != null && !assignment.getPermissions().isBlank()) {
+                  Arrays.stream(assignment.getPermissions().split(","))
+                          .map(String::trim)
+                          .filter(s -> !s.isEmpty())
+                          .forEach(p -> authorities.add(new SimpleGrantedAuthority("PERM_" + p)));
+              }
+          }
+      }
+
+      UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+              user,
+              null,
+              authorities);
         SecurityContextHolder.getContext().setAuthentication(authentication);
-
         // 6. Continue the filter chain
         filterChain.doFilter(request, response);
     }

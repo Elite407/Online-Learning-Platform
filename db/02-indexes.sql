@@ -323,4 +323,5 @@ CREATE INDEX IF NOT EXISTS idx_ai_synthesis_published ON ai_lecture_syntheses(le
 -- Two-Factor Tokens & Study Sessions Indexes (FR-A06, FR-S52)
 CREATE INDEX IF NOT EXISTS idx_two_factor_tokens_user_id ON two_factor_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_student_study_sessions_student_start ON student_study_sessions(student_id, starts_at_utc);
-
+-- FR-A04 (ADM-027): Admin Role Assignments Index
+CREATE INDEX IF NOT EXISTS idx_admin_role_assignments_user_id ON admin_role_assignments(user_id);
