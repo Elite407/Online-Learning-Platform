@@ -44,7 +44,6 @@ public class OtpAuthService {
     private final EmailService emailService;
     private final TokenBlacklistService tokenBlacklistService;
     private final SecureRandom secureRandom = new SecureRandom();
-
     @Autowired
     public OtpAuthService(TwoFactorTokenRepository tokenRepository,
                           UserRepository userRepository,
@@ -88,6 +87,7 @@ public class OtpAuthService {
             if ("active".equalsIgnoreCase(user.getAccountStatus())) {
                 throw new DuplicateEmailException("An account with this email already exists");
             }
+            requirePendingStudent(user);
             // Existing pending registration: update info
             user.setName(request.getName().trim());
             user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
@@ -106,6 +106,7 @@ public class OtpAuthService {
         }
 
         // Invalidate previous registration tokens for this user
+        requirePendingStudent(user);
         tokenRepository.invalidateAllForUserAndPurpose(user, PURPOSE_REGISTRATION);
 
         String otpCode = String.format("%06d", secureRandom.nextInt(1_000_000));
@@ -119,7 +120,7 @@ public class OtpAuthService {
         );
         tokenRepository.save(token);
 
-        printOtpBox("STUDENT REGISTRATION OTP", cleanEmail, otpCode);
+        logOtpDispatch("STUDENT REGISTRATION OTP", cleanEmail);
 
         // Send real email to recipient's inbox
         emailService.sendOtpEmail(cleanEmail, user.getName(), otpCode, "Student Account Verification", OTP_EXPIRY_MINUTES);
@@ -140,6 +141,7 @@ public class OtpAuthService {
             throw new IllegalArgumentException("Account is already verified and active. Please log in.");
         }
 
+        requirePendingStudent(user);
         tokenRepository.invalidateAllForUserAndPurpose(user, PURPOSE_REGISTRATION);
 
         String otpCode = String.format("%06d", secureRandom.nextInt(1_000_000));
@@ -153,7 +155,7 @@ public class OtpAuthService {
         );
         tokenRepository.save(token);
 
-        printOtpBox("STUDENT REGISTRATION OTP (RESEND)", cleanEmail, otpCode);
+        logOtpDispatch("STUDENT REGISTRATION OTP (RESEND)", cleanEmail);
 
         emailService.sendOtpEmail(cleanEmail, user.getName(), otpCode, "Student Account Verification", OTP_EXPIRY_MINUTES);
 
@@ -163,7 +165,7 @@ public class OtpAuthService {
         );
     }
 
-    @Transactional(noRollbackFor = {OtpInvalidException.class, OtpExpiredException.class})
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE, noRollbackFor = {OtpInvalidException.class, OtpExpiredException.class})
     public AuthResponse verifyRegistrationOtp(VerifyRegistrationOtpRequest request) {
         String cleanEmail = request.getEmail().toLowerCase().trim();
         User user = userRepository.findByEmail(cleanEmail)
@@ -173,6 +175,7 @@ public class OtpAuthService {
             throw new IllegalArgumentException("Account is already verified and active. Please log in.");
         }
 
+        requirePendingStudent(user);
         TwoFactorToken token = tokenRepository.findLatestUnusedByUserAndPurpose(user, PURPOSE_REGISTRATION)
                 .orElseThrow(() -> new OtpInvalidException("No active registration verification code found. Please request a new code."));
 
@@ -226,10 +229,11 @@ public class OtpAuthService {
             throw new IllegalArgumentException("Email does not exist. The domain is invalid or cannot receive emails.");
         }
 
-        User user = userRepository.findByEmail(cleanEmail)
-                .orElseThrow(() -> new ResourceNotFoundException("Email does not exist. No account is registered with this email address."));
-
-        validateAccountStatus(user);
+        SendOtpResponse receipt = new SendOtpResponse(
+                "If your account is eligible, you will receive a reset code valid for " + OTP_EXPIRY_MINUTES + " minutes.",
+                maskEmail(cleanEmail));
+        User user = userRepository.findByEmail(cleanEmail).orElse(null);
+        if (user == null || !"active".equalsIgnoreCase(user.getAccountStatus())) return receipt;
 
         // Invalidate previous unused password reset tokens
         tokenRepository.invalidateAllForUserAndPurpose(user, PURPOSE_PASSWORD_RESET);
@@ -245,15 +249,12 @@ public class OtpAuthService {
         );
         tokenRepository.save(token);
 
-        printOtpBox("PASSWORD RESET OTP", cleanEmail, otpCode);
+        logOtpDispatch("PASSWORD RESET OTP", cleanEmail);
 
         // Send real email to recipient's inbox
         emailService.sendOtpEmail(cleanEmail, user.getName(), otpCode, "Password Reset", OTP_EXPIRY_MINUTES);
 
-        return new SendOtpResponse(
-                "OTP sent to your registered email address. It is valid for " + OTP_EXPIRY_MINUTES + " minutes.",
-                maskEmail(cleanEmail)
-        );
+        return receipt;
     }
 
     @Transactional(noRollbackFor = {OtpInvalidException.class, OtpExpiredException.class})
@@ -326,7 +327,7 @@ public class OtpAuthService {
         );
         tokenRepository.save(token);
 
-        printOtpBox("LOGIN AUTHENTICATION OTP", cleanEmail, otpCode);
+        logOtpDispatch("LOGIN AUTHENTICATION OTP", cleanEmail);
 
         // Send real email to recipient's inbox
         emailService.sendOtpEmail(cleanEmail, user.getName(), otpCode, "Login Authentication", OTP_EXPIRY_MINUTES);
@@ -337,7 +338,7 @@ public class OtpAuthService {
         );
     }
 
-    @Transactional(noRollbackFor = {OtpInvalidException.class, OtpExpiredException.class})
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE, noRollbackFor = {OtpInvalidException.class, OtpExpiredException.class})
     public AuthResponse loginWithOtp(VerifyOtpLoginRequest request) {
         String cleanEmail = request.getEmail().toLowerCase().trim();
         User user = userRepository.findByEmail(cleanEmail)
@@ -414,6 +415,11 @@ public class OtpAuthService {
     // HELPER METHODS
     // =========================================================================
 
+    private void requirePendingStudent(User user) {
+        if (!"student".equals(user.getRole()) || !"pending".equalsIgnoreCase(user.getAccountStatus()))
+            throw new AccountStatusException("Student registration is unavailable for this account");
+    }
+
     private void validateAccountStatus(User user) {
         String status = user.getAccountStatus();
         if ("pending".equalsIgnoreCase(status)) {
@@ -425,12 +431,12 @@ public class OtpAuthService {
         }
     }
 
-    private void printOtpBox(String title, String email, String otpCode) {
-        log.info("=============================================================");
-        log.info("  [{}] Email : {}", title, email);
-        log.info("  [{}] OTP   : {}", title, otpCode);
-        log.info("  [{}] Expiry: {} minutes", title, OTP_EXPIRY_MINUTES);
-        log.info("=============================================================");
+    private void logOtpDispatch(String title, String email) {
+        // OTP values are authentication secrets and must never be written to logs.
+        // Mask the recipient as well so operational logs retain useful context
+        // without exposing the full account identifier.
+        log.info("[OTP Auth] {} dispatched to {} (expires in {} minutes)",
+                title, maskEmail(email), OTP_EXPIRY_MINUTES);
     }
 
     private String maskEmail(String email) {

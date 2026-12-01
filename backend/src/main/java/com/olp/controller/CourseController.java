@@ -18,6 +18,8 @@ import com.olp.service.CourseCompletionService;
 import com.olp.service.CoursePreviewService;
 import com.olp.service.CourseSubmissionService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -75,6 +77,21 @@ public class CourseController {
         User currentUser = courseCatalogService.resolveUserOptional(authentication);
         List<PublicCourseResponse> courses = courseCatalogService.getPublishedCourses(search, currentUser);
         return ResponseEntity.ok(courses);
+    }
+
+    /**
+     * GET /api/courses/page
+     * Paginated public course catalog with SQL-level pagination and batch-resolved associations.
+     */
+    @GetMapping("/page")
+    public ResponseEntity<Page<PublicCourseResponse>> getCoursesPaginated(
+            @RequestParam(required = false) String search,
+            Pageable pageable,
+            Authentication authentication) {
+
+        User currentUser = courseCatalogService.resolveUserOptional(authentication);
+        Page<PublicCourseResponse> page = courseCatalogService.getPublishedCourses(search, currentUser, pageable);
+        return ResponseEntity.ok(page);
     }
 
     /**
