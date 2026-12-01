@@ -23,6 +23,31 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
   // Form inputs
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
+  const [phoneSession, setPhoneSession] = useState(null);
+  const [phoneCode, setPhoneCode] = useState('');
+  const [phoneNotice, setPhoneNotice] = useState('');
+  const [phoneBusy, setPhoneBusy] = useState(false);
+
+  async function signupPhoneRequest(session, verify) {
+    setPhoneBusy(true);
+    try {
+      await api.post('/auth/student-phone/' + (verify ? 'verify-otp' : 'send-otp'),
+        verify ? { code: phoneCode } : {}, { headers: { Authorization: 'Bearer ' + session.token } });
+      if (verify) finishPhoneSignup(session);
+      else setPhoneNotice('We sent a 6-digit code to your mobile number. Enter it below to verify your number.');
+    } catch (err) {
+      setPhoneNotice(err.response?.data?.message || 'We couldn’t verify your mobile number. Check the code and try again, or skip this step.');
+    } finally { setPhoneBusy(false); }
+  }
+
+  function finishPhoneSignup(session) {
+    setPhoneSession(null);
+    setPhoneCode('');
+    setSession(session.token, session.user);
+    onNavigateDashboard?.();
+  }
+
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [fullname, setFullname] = useState('');
   const [role, setRole] = useState('student');
@@ -143,10 +168,20 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
 
     try {
       if (isSignUp) {
-        const extra = role === 'instructor' ? { expertise, qualification } : {};
-        const result = await register(fullname, email, password, role, extra);
+        const extra = {
+          ...(role === 'instructor' ? { expertise, qualification } : {}),
+          ...(role === 'student' && phoneNumber.trim() ? { phoneNumber: phoneNumber.trim() } : {}),
+        };
+        const verifyPhone = role === 'student' && Boolean(phoneNumber.trim());
+        const result = await register(fullname, email, password, role, extra, verifyPhone);
         setIsLoading(false);
         if (result.success) {
+          if (verifyPhone) {
+            setAlertMessage(null);
+            setPhoneSession(result);
+            await signupPhoneRequest(result, false);
+            return;
+          }
           if (role === 'instructor') {
             setAlertMessage({
               type: 'pending_approval',
@@ -319,7 +354,7 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
                 {isForgotPassword ? 'Reset your password' : isSignUp ? 'Sign up for Focotech' : 'Login to your account'}
               </h2>
               <p className="text-neutral-500 text-xs sm:text-sm mt-1.5">
-                {isForgotPassword ? 'Use your registered email to receive a reset code.' : isSignUp
+                {isForgotPassword ? 'Use your registered email or mobile number to receive a reset code.' : isSignUp
                   ? 'Join 120,000+ builders mastering real-world software.'
                   : "It's nice to see you again. Ready to code?"}
               </p>
@@ -367,7 +402,21 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
             {/* ===================================================================
                 VIEW A: CREDENTIALS LOGIN & SIGN UP FORM
                 =================================================================== */}
-            {!isForgotPassword && !isVerifyingSignup && (
+            {phoneSession && (
+              <form className="grid gap-3" onSubmit={e => { e.preventDefault(); signupPhoneRequest(phoneSession, true); }}>
+                <h2 className="font-semibold">Verify your mobile number</h2>
+                <p>Verify the number ending in {phoneNumber.trim().slice(-4)} to use it for password recovery.</p>
+                <label>6-digit SMS code
+                  <input className="block w-full rounded border p-2" required autoComplete="one-time-code"
+                    inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={phoneCode} onChange={e => setPhoneCode(e.target.value)} />
+                </label>
+                <button disabled={phoneBusy} className="rounded bg-neutral-900 p-2 text-white">Verify mobile number</button>
+                <button type="button" disabled={phoneBusy} onClick={() => signupPhoneRequest(phoneSession, false)}>Resend SMS code</button>
+                <button type="button" disabled={phoneBusy} onClick={() => finishPhoneSignup(phoneSession)}>Skip and continue</button>
+                <p role="status">{phoneNotice}</p>
+              </form>
+            )}
+            {!phoneSession && !isForgotPassword && !isVerifyingSignup && (
               <>
                 {/* Form Inputs & Submit */}
                 <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
@@ -428,6 +477,22 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
                       className="w-full px-3.5 py-2.5 rounded-md border border-neutral-300 bg-white text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-500 focus:ring-1 focus:ring-neutral-500 text-sm transition-all"
                     />
                   </div>
+
+                  {/* Optional Mobile Number for Sign Up (used for Mobile OTP password recovery) */}
+                  {isSignUp && role === 'student' && (
+                    <div className="animate-fadeIn">
+                      <label htmlFor="auth-phone" className="block mb-1 text-sm font-medium text-neutral-700">
+                        Mobile number <span className="text-neutral-400 font-normal">(optional, for SMS OTP recovery)</span>
+                      </label>
+                      <input id="auth-phone" autoComplete="tel"
+                        type="tel"
+                        value={phoneNumber}
+                        onChange={(e) => setPhoneNumber(e.target.value)}
+                        placeholder="e.g. +919876543210"
+                        className="w-full px-3.5 py-2.5 rounded-md border border-neutral-300 bg-white text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-500 focus:ring-1 focus:ring-neutral-500 text-sm transition-all"
+                      />
+                    </div>
+                  )}
 
                   {/* Password Input with show/hide toggle */}
                   <label htmlFor="auth-password" className="text-sm font-medium text-neutral-700 -mb-2">Password</label>
