@@ -1,17 +1,22 @@
 package com.olp.dto;
 
-import java.time.LocalDateTime;
-
 import com.olp.entity.CourseDiscussionReply;
+import com.olp.entity.DiscussionReply;
+
+import java.time.LocalDateTime;
 
 public class DiscussionReplyResponse {
 
     private Integer id;
     private Integer discussionId;
+    private Integer userId;
     private Integer authorId;
     private String authorName;
     private String authorRole;
+    private String content;
     private String body;
+    private Boolean isInstructorReply;
+    private Boolean isAcceptedAnswer;
     private boolean instructorReply;
     private boolean officialAnswer;
     private boolean hidden;
@@ -31,6 +36,7 @@ public class DiscussionReplyResponse {
     }
 
     public static DiscussionReplyResponse fromEntity(CourseDiscussionReply reply) {
+        if (reply == null) return null;
         DiscussionReplyResponse res = new DiscussionReplyResponse();
         res.setId(reply.getId());
         if (reply.getDiscussion() != null) {
@@ -38,12 +44,16 @@ public class DiscussionReplyResponse {
         }
         if (reply.getAuthor() != null) {
             res.setAuthorId(reply.getAuthor().getId());
+            res.setUserId(reply.getAuthor().getId());
             res.setAuthorName(reply.getAuthor().getName());
             res.setAuthorRole(reply.getAuthor().getRole());
         }
         res.setBody(reply.getBody());
+        res.setContent(reply.getBody());
         res.setInstructorReply(reply.isInstructorReply());
+        res.setIsInstructorReply(reply.isInstructorReply());
         res.setOfficialAnswer(reply.isOfficialAnswer());
+        res.setIsAcceptedAnswer(reply.isOfficialAnswer());
         res.setHidden(reply.isHidden());
         res.setDeleted(reply.isDeleted());
         res.setModerationStatus(reply.getModerationStatus());
@@ -61,6 +71,30 @@ public class DiscussionReplyResponse {
         return res;
     }
 
+    public static DiscussionReplyResponse fromEntity(DiscussionReply entity) {
+        if (entity == null) return null;
+        DiscussionReplyResponse dto = new DiscussionReplyResponse();
+        dto.setId(entity.getId());
+        if (entity.getDiscussion() != null) {
+            dto.setDiscussionId(entity.getDiscussion().getId());
+        }
+        if (entity.getUser() != null) {
+            dto.setUserId(entity.getUser().getId());
+            dto.setAuthorId(entity.getUser().getId());
+            dto.setAuthorName(entity.getUser().getName());
+            dto.setAuthorRole(entity.getUser().getRole() != null ? entity.getUser().getRole() : "STUDENT");
+        }
+        dto.setContent(entity.getContent());
+        dto.setBody(entity.getContent());
+        dto.setIsInstructorReply(entity.getIsInstructorReply());
+        dto.setInstructorReply(Boolean.TRUE.equals(entity.getIsInstructorReply()));
+        dto.setIsAcceptedAnswer(entity.getIsAcceptedAnswer());
+        dto.setOfficialAnswer(Boolean.TRUE.equals(entity.getIsAcceptedAnswer()));
+        dto.setCreatedAt(entity.getCreatedAt());
+        dto.setUpdatedAt(entity.getUpdatedAt());
+        return dto;
+    }
+
     public Integer getId() {
         return id;
     }
@@ -75,6 +109,14 @@ public class DiscussionReplyResponse {
 
     public void setDiscussionId(Integer discussionId) {
         this.discussionId = discussionId;
+    }
+
+    public Integer getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Integer userId) {
+        this.userId = userId;
     }
 
     public Integer getAuthorId() {
@@ -101,12 +143,36 @@ public class DiscussionReplyResponse {
         this.authorRole = authorRole;
     }
 
+    public String getContent() {
+        return content;
+    }
+
+    public void setContent(String content) {
+        this.content = content;
+    }
+
     public String getBody() {
         return body;
     }
 
     public void setBody(String body) {
         this.body = body;
+    }
+
+    public Boolean getIsInstructorReply() {
+        return isInstructorReply;
+    }
+
+    public void setIsInstructorReply(Boolean isInstructorReply) {
+        this.isInstructorReply = isInstructorReply;
+    }
+
+    public Boolean getIsAcceptedAnswer() {
+        return isAcceptedAnswer;
+    }
+
+    public void setIsAcceptedAnswer(Boolean isAcceptedAnswer) {
+        this.isAcceptedAnswer = isAcceptedAnswer;
     }
 
     public boolean isInstructorReply() {
