@@ -12,22 +12,23 @@
 # Global Default Owner:
 # All files and directories across the repository require review:
 * @Elite407 202401165@daiict.ac.in
+* @shash3258x sharvilshah68@gmail.com
 
 # ------------------------------------------------------------------------------
 # Core Components
 # ------------------------------------------------------------------------------
 # Backend & Spring Boot services
-/backend/                 @Elite407 202401165@daiict.ac.in
+/backend/                 @Elite407 202401165@daiict.ac.in @shash3258x sharvilshah68@gmail.com
 
 # Database migrations & schemas
-/db/                      @Elite407 202401165@daiict.ac.in
+/db/                      @Elite407 202401165@daiict.ac.in @shash3258x sharvilshah68@gmail.com
 
 # CI/CD Workflows & GitHub Configurations
-/.github/                 @Elite407 202401165@daiict.ac.in
+/.github/                 @Elite407 202401165@daiict.ac.in @shash3258x sharvilshah68@gmail.com
 
 # Frontend Application
-/frontend/                @Elite407 202401165@daiict.ac.in
+/frontend/                @Elite407 202401165@daiict.ac.in @shash3258x sharvilshah68@gmail.com
 
 # Docker & Orchestration
-/docker-compose*.yml      @Elite407 202401165@daiict.ac.in
+/docker-compose*.yml      @Elite407 202401165@daiict.ac.in @shash3258x sharvilshah68@gmail.com
 

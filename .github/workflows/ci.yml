@@ -138,19 +138,14 @@ jobs:
 
       - name: Initialize PostgreSQL Test Database with Schema, Indexes and Seed
         run: |
-          echo "Applying 01-schema.sql..."
+          echo "Applying canonical 01-schema.sql..."
           PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/01-schema.sql
-          echo "Applying 02-indexes.sql..."
+          echo "Applying canonical 02-indexes.sql..."
           PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/02-indexes.sql
           echo "Applying 03-seed.sql..."
           PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/03-seed.sql
-          PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/04-payment-schema.sql
-          PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/migrations/20261110-payment-claims.sql
-          PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/migrations/20261110-payment-hardening.sql
-          PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/migrations/20261111-payment-completion.sql
-          echo "Applying Phase 1 student exam schema..."
-          PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/phase1-student-exams.sql
-          echo "PostgreSQL schema successfully initialized."
+          echo "PostgreSQL schema successfully initialized with all 74 tables."
+          
 
       - name: Run Maven Tests against PostgreSQL
         working-directory: ./backend

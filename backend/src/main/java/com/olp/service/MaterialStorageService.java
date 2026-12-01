@@ -1,8 +1,11 @@
 package com.olp.service;
 
 import com.olp.exception.ResourceNotFoundException;
+import com.olp.service.storage.LocalStorageService;
+import com.olp.service.storage.ObjectStorageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -22,7 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Storage service managing supplementary learning materials on disk (FR-I14).
+ * Storage service managing supplementary learning materials on disk and cloud object storage (FR-I14, Issue #277).
  */
 @Service
 public class MaterialStorageService {
@@ -48,14 +51,23 @@ public class MaterialStorageService {
     );
 
     private final Path materialsLocation;
+    private final ObjectStorageService objectStorageService;
 
-    public MaterialStorageService(@Value("${app.upload.dir:uploads}") String uploadDir) {
+    @Autowired
+    public MaterialStorageService(
+            @Value("${app.upload.dir:uploads}") String uploadDir,
+            ObjectStorageService objectStorageService) {
         this.materialsLocation = Paths.get(uploadDir, "materials").toAbsolutePath().normalize();
+        this.objectStorageService = objectStorageService;
         try {
             Files.createDirectories(this.materialsLocation);
         } catch (IOException e) {
             logger.warn("Could not initialize supplementary materials directory: {}", e.getMessage());
         }
+    }
+
+    public MaterialStorageService(String uploadDir) {
+        this(uploadDir, new LocalStorageService(uploadDir));
     }
 
     /**
@@ -91,7 +103,7 @@ public class MaterialStorageService {
     }
 
     /**
-     * Persists material file to disk and returns the relative/absolute file URL.
+     * Persists material file to cloud or disk storage and returns the relative/absolute file URL.
      */
     public String storeMaterial(MultipartFile file) throws IOException {
         validateMaterial(file);
@@ -99,10 +111,18 @@ public class MaterialStorageService {
         String originalName = file.getOriginalFilename();
         String safeName = originalName != null ? originalName.replaceAll("[^a-zA-Z0-9._-]", "_") : "material";
         String storedFilename = UUID.randomUUID().toString() + "_" + safeName;
+        String key = "materials/" + storedFilename;
         Path targetPath = materialsLocation.resolve(storedFilename);
-
         try (InputStream inputStream = file.getInputStream()) {
             Files.copy(inputStream, targetPath, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        if (objectStorageService != null) {
+            try (InputStream is = Files.newInputStream(targetPath)) {
+                objectStorageService.upload(key, is, Files.size(targetPath), file.getContentType());
+            } catch (Exception e) {
+                logger.warn("Could not copy material to cloud storage: {}", e.getMessage());
+            }
         }
 
         return targetPath.toString().replace('\\', '/');
@@ -115,6 +135,11 @@ public class MaterialStorageService {
         if (fileUrl == null || fileUrl.isBlank()) {
             throw new IllegalArgumentException("Material file reference cannot be empty");
         }
+
+        if (objectStorageService != null && objectStorageService.exists(fileUrl)) {
+            return objectStorageService.loadAsResource(fileUrl);
+        }
+
         try {
             Path filePath = Paths.get(fileUrl).normalize();
             if (!filePath.isAbsolute()) {
@@ -129,6 +154,12 @@ public class MaterialStorageService {
             Resource resource = new UrlResource(filePath.toUri());
             if (resource.exists() && resource.isReadable()) {
                 return resource;
+            } else if (objectStorageService != null) {
+                try {
+                    return objectStorageService.loadAsResource(fileUrl);
+                } catch (Exception e) {
+                    throw new ResourceNotFoundException("Material file not found or unreadable: " + fileUrl);
+                }
             } else {
                 throw new ResourceNotFoundException("Material file not found or unreadable on disk: " + fileUrl);
             }
@@ -142,6 +173,9 @@ public class MaterialStorageService {
      */
     public void deleteMaterialFile(String fileUrl) {
         if (fileUrl != null && !fileUrl.isBlank()) {
+            if (objectStorageService != null) {
+                objectStorageService.delete(fileUrl);
+            }
             try {
                 Path path = Paths.get(fileUrl);
                 Files.deleteIfExists(path);

@@ -732,15 +732,8 @@ public class CourseCompletionService {
     }
 
     private void validateInstructor(User currentUser) {
-        if (currentUser == null) {
-            throw new InvalidCredentialsException("User is not authenticated");
-        }
-        if (!"instructor".equalsIgnoreCase(currentUser.getRole()) && !"admin".equalsIgnoreCase(currentUser.getRole())) {
-            throw new AccessDeniedException("Access denied: only instructors or admins can access issued certificates");
-        }
-        if (!"admin".equalsIgnoreCase(currentUser.getRole()) && !"active".equalsIgnoreCase(currentUser.getAccountStatus())) {
-            throw new AccessDeniedException("Access denied: Instructor account is awaiting admin approval");
-        }
+        com.olp.security.SecurityUtils.requireActiveInstructorOrAdmin(
+                currentUser, "Access denied: only instructors or admins can access issued certificates");
     }
 
     private CertificateResponse mapToCertificateResponse(Certificate cert) {
@@ -751,30 +744,50 @@ public class CourseCompletionService {
         return CertificateResponse.fromEntity(cert, profile);
     }
 
-    public LocalDateTime parseDateTime(String input, boolean isEndOfDay) {
-        if (input == null || input.trim().isEmpty()) {
-            return null;
+    /**
+     * FR-S77: Evaluates whether a student has satisfied the configured completion criteria for a course.
+     */
+    @Transactional(readOnly = true)
+    public CompletionEvaluationResult getStudentCompletionStatus(User student, Integer courseId) {
+        if (student == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
         }
-        String s = input.trim();
-        try {
-            LocalDate date = LocalDate.parse(s);
-            return isEndOfDay ? date.atTime(LocalTime.MAX) : date.atStartOfDay();
-        } catch (DateTimeParseException ignored) {}
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseId));
+        return evaluate(student, course);
+    }
 
-        try {
-            return LocalDateTime.parse(s);
-        } catch (DateTimeParseException ignored) {}
+    /**
+     * FR-S79: Returns a record of all certificates earned by the student.
+     */
+    @Transactional(readOnly = true)
+    public List<CertificateResponse> getStudentCertificates(User student) {
+        if (student == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
+        }
+        List<Certificate> certs = certificateRepository.findByStudentId(student.getId());
+        return certs.stream().map(this::mapToCertificateResponse).collect(Collectors.toList());
+    }
 
-        try {
-            DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm[:ss]");
-            return LocalDateTime.parse(s, formatter);
-        } catch (DateTimeParseException ignored) {}
+    /**
+     * FR-S78: View/obtain a specific certificate owned by the student.
+     */
+    @Transactional(readOnly = true)
+    public CertificateResponse getStudentCertificate(User student, Integer certificateId) {
+        if (student == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
+        }
+        Certificate cert = certificateRepository.findById(certificateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Certificate not found: " + certificateId));
 
-        try {
-            Instant instant = Instant.parse(s);
-            return LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
-        } catch (DateTimeParseException ignored) {}
+        if (!student.getId().equals(cert.getStudent().getId())) {
+            throw new AccessDeniedException("Access denied: You are not authorized to view this certificate");
+        }
 
-        throw new IllegalArgumentException("Invalid date format: " + input + ". Expected yyyy-MM-dd or ISO date-time.");
+        return mapToCertificateResponse(cert);
+    }
+
+    public LocalDateTime parseDateTime(String input, boolean isEndOfDay) {
+        return com.olp.util.DateTimeParseUtils.parseFlexibleDateTime(input, isEndOfDay);
     }
 }

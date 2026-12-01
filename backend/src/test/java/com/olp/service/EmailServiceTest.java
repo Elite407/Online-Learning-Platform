@@ -192,4 +192,49 @@ class EmailServiceTest {
 
         verifyNoInteractions(mailSender);
     }
+
+    @Test
+    void testSendOtpEmail_FailOnUnconfigured_ThrowsMailDeliveryException() {
+        ReflectionTestUtils.setField(emailService, "senderEmail", "");
+        emailService.setFailOnUnconfigured(true);
+
+        com.olp.exception.MailDeliveryException ex = assertThrows(
+                com.olp.exception.MailDeliveryException.class,
+                () -> emailService.sendOtpEmail("user@example.com", "Alice", "123456", "Login", 10)
+        );
+        assertFalse(ex.isSmtpConfigured());
+        assertTrue(ex.getMessage().contains("not configured"));
+    }
+
+    @Test
+    void testSendPasswordResetLinkEmail_FailOnUnconfigured_ThrowsMailDeliveryException() {
+        ReflectionTestUtils.setField(emailService, "senderEmail", null);
+        emailService.setFailOnUnconfigured(true);
+
+        com.olp.exception.MailDeliveryException ex = assertThrows(
+                com.olp.exception.MailDeliveryException.class,
+                () -> emailService.sendPasswordResetLinkEmail("user@example.com", "Alice", "http://reset", 15)
+        );
+        assertFalse(ex.isSmtpConfigured());
+    }
+
+    @Test
+    void testSendPasswordResetLinkEmail_Configured_DispatchesSuccessfully() throws Exception {
+        MimeMessage message = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(message);
+
+        emailService.sendPasswordResetLinkEmail("user@example.com", "Alice", "http://reset", 15);
+
+        verify(mailSender).send(message);
+        assertEquals("Focotech Password Reset Request", message.getSubject());
+    }
+
+    @Test
+    void testSendPasswordResetLinkEmail_SmtpRejection_ThrowsMailDeliveryException() {
+        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+        doThrow(new MailSendException("SMTP server rejected connection")).when(mailSender).send(any(MimeMessage.class));
+
+        assertThrows(com.olp.exception.MailDeliveryException.class,
+                () -> emailService.sendPasswordResetLinkEmail("user@example.com", "Alice", "http://reset", 15));
+    }
 }
