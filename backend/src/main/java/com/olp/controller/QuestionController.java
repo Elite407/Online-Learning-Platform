@@ -5,9 +5,15 @@ import com.olp.dto.QuestionEvaluationRequest;
 import com.olp.dto.QuestionEvaluationResult;
 import com.olp.dto.QuestionRequest;
 import com.olp.dto.QuestionResponse;
+import com.olp.dto.QuestionSubtopicAssignmentRequest;
+import com.olp.dto.SubtopicRequest;
+import com.olp.entity.QuestionSubtopic;
+import com.olp.entity.Subtopic;
 import com.olp.entity.User;
 import com.olp.service.QuestionService;
+import com.olp.service.SubtopicService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,6 +34,12 @@ import java.util.Map;
 public class QuestionController {
 
     private final QuestionService questionService;
+    private SubtopicService subtopicService;
+
+    @Autowired(required = false)
+    public void setSubtopicService(SubtopicService subtopicService) {
+        this.subtopicService = subtopicService;
+    }
 
     public QuestionController(QuestionService questionService) {
         this.questionService = questionService;
@@ -171,6 +183,42 @@ public class QuestionController {
             Authentication authentication) {
         User currentUser = questionService.resolveUser(authentication);
         return ResponseEntity.ok(questionService.getQuestionVersions(currentUser, questionId));
+    }
+
+    @GetMapping("/courses/{courseId}/subtopics")
+    public ResponseEntity<List<Subtopic>> getCourseSubtopics(@PathVariable Integer courseId) {
+        return ResponseEntity.ok(subtopicService.getCourseSubtopics(courseId));
+    }
+
+    @PostMapping("/courses/{courseId}/subtopics")
+    public ResponseEntity<Subtopic> createCourseSubtopic(
+            @PathVariable Integer courseId,
+            @Valid @RequestBody SubtopicRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(subtopicService.createSubtopic(courseId, request));
+    }
+
+    @PutMapping("/questions/{questionId}/subtopics")
+    public ResponseEntity<List<QuestionSubtopic>> assignQuestionSubtopics(
+            @PathVariable Integer questionId,
+            @Valid @RequestBody QuestionSubtopicAssignmentRequest request) {
+        return ResponseEntity.ok(subtopicService.assignQuestionSubtopics(questionId, request));
+    }
+
+    @PostMapping("/courses/{courseId}/subtopics/backfill")
+    public ResponseEntity<Map<String, Integer>> backfillLegacySubtopics(@PathVariable Integer courseId) {
+        return ResponseEntity.ok(Map.of("linkedCount", subtopicService.backfillFromLegacyTags(courseId)));
+    }
+
+    @PostMapping("/courses/{courseId}/questions/{questionId}/auto-tag")
+    public ResponseEntity<List<Map<String, Object>>> autoTagQuestion(
+            @PathVariable Integer courseId,
+            @PathVariable Integer questionId) {
+        return ResponseEntity.ok(subtopicService.suggestAutoTagsForQuestion(courseId, questionId));
+    }
+
+    @GetMapping("/courses/{courseId}/mastery-heatmap")
+    public ResponseEntity<List<Map<String, Object>>> getMasteryHeatmap(@PathVariable Integer courseId) {
+        return ResponseEntity.ok(subtopicService.getCourseMasteryHeatmap(courseId));
     }
 }
 
