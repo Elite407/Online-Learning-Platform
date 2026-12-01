@@ -5,12 +5,12 @@ import jakarta.validation.constraints.NotBlank;
 
 public class GoogleAuthRequest {
 
-    @NotBlank(message = "Email is required")
     @Email(message = "Please provide a valid email address")
     private String email;
 
     private String name;
 
+    @NotBlank(message = "Google credential is required")
     private String idToken;
 
     public GoogleAuthRequest() {}

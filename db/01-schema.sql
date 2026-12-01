@@ -847,6 +847,7 @@ CREATE TABLE IF NOT EXISTS course_announcements (
     instructor_id INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title         VARCHAR(255) NOT NULL,
     content       TEXT         NOT NULL,
+    is_pinned     BOOLEAN      NOT NULL DEFAULT FALSE,
     created_at    TIMESTAMP    NOT NULL DEFAULT NOW(),
     updated_at    TIMESTAMP    NOT NULL DEFAULT NOW()
 );
@@ -1143,6 +1144,179 @@ CREATE TABLE IF NOT EXISTS pending_grading_alerts (
     CONSTRAINT uq_grading_alert_digest UNIQUE (instructor_id, course_id, alert_type, digest_date)
 );
 
+-- =====================================================
+
+-- STUDENT BACKEND: FR-S52 TO FR-S79
+-- ============================================================
+
+-- FR-S52: Personalized Study Schedule (Section 8)
+CREATE TABLE IF NOT EXISTS study_schedules (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    task_description TEXT,
+    item_type VARCHAR(50) NOT NULL DEFAULT 'REVISION',
+    reference_id INTEGER,
+    scheduled_start TIMESTAMP NOT NULL,
+    scheduled_end TIMESTAMP NOT NULL,
+    priority VARCHAR(20) NOT NULL DEFAULT 'MEDIUM',
+    is_completed BOOLEAN NOT NULL DEFAULT FALSE,
+    completed_at TIMESTAMP,
+    time_zone VARCHAR(50) NOT NULL DEFAULT 'UTC',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- FR-S52 to FR-S61: Examination Monitoring and Anti-Cheating (Section 9)
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS screen_share_consent_given BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS screen_share_consent_at TIMESTAMP;
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS screen_share_active BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS exam_monitoring_logs (
+    id SERIAL PRIMARY KEY,
+    attempt_id INTEGER NOT NULL REFERENCES exam_attempts(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    event_type VARCHAR(50) NOT NULL,
+    event_timestamp TIMESTAMP NOT NULL DEFAULT NOW(),
+    duration_seconds INTEGER DEFAULT 0,
+    details TEXT,
+    severity VARCHAR(20) NOT NULL DEFAULT 'INFO',
+    rule_triggered VARCHAR(100),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- FR-S62 to FR-S65: Communication and Interaction (Section 10)
+CREATE TABLE IF NOT EXISTS course_announcements (
+    id SERIAL PRIMARY KEY,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    instructor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    content TEXT NOT NULL,
+    is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS course_discussions (
+    id SERIAL PRIMARY KEY,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    content TEXT NOT NULL,
+    category VARCHAR(50) NOT NULL DEFAULT 'GENERAL',
+    lecture_id INTEGER REFERENCES lectures(id) ON DELETE SET NULL,
+    is_answered BOOLEAN NOT NULL DEFAULT FALSE,
+    upvotes INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS discussion_replies (
+    id SERIAL PRIMARY KEY,
+    discussion_id INTEGER NOT NULL REFERENCES course_discussions(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    is_instructor_reply BOOLEAN NOT NULL DEFAULT FALSE,
+    is_accepted_answer BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS student_notifications (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+    type VARCHAR(50) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    reference_id INTEGER,
+    reference_url VARCHAR(255),
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- FR-S66 to FR-S70: Gamification and Engagement (Section 11)
+CREATE TABLE IF NOT EXISTS student_gamification (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    total_points INTEGER NOT NULL DEFAULT 0,
+    current_streak_days INTEGER NOT NULL DEFAULT 0,
+    longest_streak_days INTEGER NOT NULL DEFAULT 0,
+    last_activity_date DATE,
+    level INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS gamification_point_logs (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    activity_type VARCHAR(50) NOT NULL,
+    points_awarded INTEGER NOT NULL,
+    reference_id INTEGER,
+    description VARCHAR(255),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS badges (
+    id SERIAL PRIMARY KEY,
+    code VARCHAR(50) NOT NULL UNIQUE,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    icon_url VARCHAR(255),
+    points_required INTEGER NOT NULL DEFAULT 0,
+    category VARCHAR(50) NOT NULL DEFAULT 'GENERAL',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS student_badges (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    badge_id INTEGER NOT NULL REFERENCES badges(id) ON DELETE CASCADE,
+    awarded_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_student_badge UNIQUE (student_id, badge_id)
+);
+
+CREATE TABLE IF NOT EXISTS learning_challenges (
+    id SERIAL PRIMARY KEY,
+    course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    points_reward INTEGER NOT NULL DEFAULT 50,
+    target_type VARCHAR(50) NOT NULL,
+    target_count INTEGER NOT NULL DEFAULT 5,
+    start_date TIMESTAMP NOT NULL,
+    end_date TIMESTAMP NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS student_challenge_progress (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    challenge_id INTEGER NOT NULL REFERENCES learning_challenges(id) ON DELETE CASCADE,
+    current_progress INTEGER NOT NULL DEFAULT 0,
+    is_completed BOOLEAN NOT NULL DEFAULT FALSE,
+    completed_at TIMESTAMP,
+    CONSTRAINT uq_student_challenge UNIQUE (student_id, challenge_id)
+);
+
+-- FR-S71 to FR-S76: AI-Based Learning Assistance (Section 12)
+CREATE TABLE IF NOT EXISTS ai_learning_queries (
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    query_type VARCHAR(50) NOT NULL,
+    context_type VARCHAR(50),
+    context_id INTEGER,
+    prompt_text TEXT NOT NULL,
+    response_text TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+
 -- Step 51 / FR-I34: Publish or Withhold Results
 ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS results_published BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS results_published_at TIMESTAMP;
@@ -1240,3 +1414,205 @@ CREATE TABLE IF NOT EXISTS exam_monitoring_events (
     metadata_json TEXT,
     notes VARCHAR(255)
 );
+
+-- Step 56: Examination Attempt Answers
+CREATE TABLE IF NOT EXISTS exam_attempt_answers (
+    id SERIAL PRIMARY KEY,
+    attempt_id INTEGER NOT NULL REFERENCES exam_attempts(id) ON DELETE CASCADE,
+    question_id INTEGER NOT NULL REFERENCES questions(id),
+    answer_text TEXT,
+    marks_awarded NUMERIC(8,2),
+    feedback TEXT,
+    saved_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_exam_attempt_answer UNIQUE (attempt_id, question_id)
+);
+
+-- Step 57 / FR-A31 (ADM-015): Admin Action Audit Logs
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    actor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action VARCHAR(100) NOT NULL,
+    target_type VARCHAR(50) NOT NULL,
+    target_id VARCHAR(100) NOT NULL,
+    target_name VARCHAR(255),
+    details TEXT,
+    previous_state TEXT,
+    new_state TEXT,
+    ip_address VARCHAR(45),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Step 58: AI Lecture Notes Documents & Synthesis Engine
+CREATE TABLE IF NOT EXISTS lecture_notes_documents (
+    id SERIAL PRIMARY KEY,
+    lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    uploader_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    file_name VARCHAR(255) NOT NULL,
+    file_type VARCHAR(100) NOT NULL,
+    file_size_bytes BIGINT NOT NULL,
+    storage_path VARCHAR(500) NOT NULL,
+    extracted_text TEXT,
+    text_extraction_status VARCHAR(30) NOT NULL DEFAULT 'COMPLETED',
+    page_count INTEGER,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ai_lecture_syntheses (
+    id SERIAL PRIMARY KEY,
+    lesson_id INTEGER NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    notes_document_id INTEGER REFERENCES lecture_notes_documents(id) ON DELETE SET NULL,
+    instructor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    model_provider VARCHAR(50) NOT NULL,
+    model_version VARCHAR(50) NOT NULL,
+    prompt_tokens_used INTEGER,
+    completion_tokens_used INTEGER,
+    execution_time_ms INTEGER,
+    executive_summary TEXT NOT NULL,
+    full_study_guide_markdown TEXT NOT NULL,
+    glossary_json TEXT,
+    spoken_nuances_json TEXT,
+    quiz_questions_json TEXT,
+    flashcards_json TEXT,
+    review_status VARCHAR(30) NOT NULL DEFAULT 'DRAFT',
+    reviewed_at TIMESTAMP,
+    published_to_students BOOLEAN NOT NULL DEFAULT FALSE,
+    published_at TIMESTAMP,
+    instructor_notes TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =========================
+-- TABLE: two_factor_tokens (FR-A06, FR-I04)
+-- =========================
+CREATE TABLE IF NOT EXISTS two_factor_tokens (
+    id                       BIGSERIAL PRIMARY KEY,
+    user_id                  INTEGER NOT NULL,
+    otp_code                 VARCHAR(6) NOT NULL,
+    created_at               TIMESTAMP NOT NULL DEFAULT NOW(),
+    expires_at               TIMESTAMP NOT NULL,
+    is_used                  BOOLEAN NOT NULL DEFAULT FALSE,
+    attempt_count            INTEGER NOT NULL DEFAULT 0,
+    purpose                  VARCHAR(50) NOT NULL DEFAULT 'PASSWORD_RESET',
+    CONSTRAINT two_factor_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- =========================
+-- TABLE: student_study_sessions (FR-S52)
+-- =========================
+CREATE TABLE IF NOT EXISTS student_study_sessions (
+    id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    title VARCHAR(200) NOT NULL,
+    notes TEXT,
+    starts_at_utc TIMESTAMP WITHOUT TIME ZONE NOT NULL,
+    ends_at_utc TIMESTAMP WITHOUT TIME ZONE NOT NULL,
+    is_completed BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT (NOW() AT TIME ZONE 'UTC'),
+    updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT (NOW() AT TIME ZONE 'UTC'),
+    CONSTRAINT ck_student_study_sessions_order CHECK (ends_at_utc > starts_at_utc)
+);
+
+-- Adaptive AI Quiz Schema & Indexes 
+
+CREATE TABLE IF NOT EXISTS subtopics (
+    id         SERIAL PRIMARY KEY,
+    course_id  INTEGER      NOT NULL,
+    parent_id  INTEGER,
+    name       VARCHAR(120) NOT NULL,
+    slug       VARCHAR(120) NOT NULL,
+    created_at TIMESTAMP    NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_subtopics_course  FOREIGN KEY (course_id) REFERENCES courses(id)   ON DELETE CASCADE,
+    CONSTRAINT fk_subtopics_parent  FOREIGN KEY (parent_id) REFERENCES subtopics(id) ON DELETE SET NULL,
+    CONSTRAINT uq_subtopics_course_slug UNIQUE (course_id, slug)
+);
+
+CREATE TABLE IF NOT EXISTS question_subtopics (
+    id          SERIAL PRIMARY KEY,
+    question_id INTEGER      NOT NULL,
+    subtopic_id INTEGER      NOT NULL,
+    weight      NUMERIC(4,3) NOT NULL DEFAULT 1.000,
+    source      VARCHAR(20)  NOT NULL DEFAULT 'MANUAL',
+    created_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_question_subtopics_question FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_question_subtopics_subtopic FOREIGN KEY (subtopic_id) REFERENCES subtopics(id) ON DELETE CASCADE,
+    CONSTRAINT uq_question_subtopics UNIQUE (question_id, subtopic_id),
+    CONSTRAINT chk_question_subtopics_weight CHECK (weight > 0 AND weight <= 1),
+    CONSTRAINT chk_question_subtopics_source CHECK (source IN ('MANUAL', 'AI_SUGGESTED', 'AI_CONFIRMED'))
+);
+
+CREATE TABLE IF NOT EXISTS student_subtopic_mastery (
+    id              SERIAL PRIMARY KEY,
+    student_id      INTEGER      NOT NULL,
+    subtopic_id     INTEGER      NOT NULL,
+    theta           NUMERIC(6,3) NOT NULL DEFAULT 0.000,
+    attempts        INTEGER      NOT NULL DEFAULT 0,
+    correct_count   INTEGER      NOT NULL DEFAULT 0,
+    half_life_days  NUMERIC(7,3) NOT NULL DEFAULT 1.000,
+    last_seen_at    TIMESTAMP,
+    last_correct_at TIMESTAMP,
+    updated_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_mastery_student  FOREIGN KEY (student_id)  REFERENCES users(id)     ON DELETE CASCADE,
+    CONSTRAINT fk_mastery_subtopic FOREIGN KEY (subtopic_id) REFERENCES subtopics(id) ON DELETE CASCADE,
+    CONSTRAINT uq_mastery_student_subtopic UNIQUE (student_id, subtopic_id),
+    CONSTRAINT chk_mastery_half_life CHECK (half_life_days > 0)
+);
+
+CREATE TABLE IF NOT EXISTS question_stats (
+    question_id    INTEGER PRIMARY KEY,
+    elo_difficulty NUMERIC(6,3) NOT NULL DEFAULT 0.000,
+    times_served   INTEGER      NOT NULL DEFAULT 0,
+    times_correct  INTEGER      NOT NULL DEFAULT 0,
+    avg_seconds    NUMERIC(8,2),
+    updated_at     TIMESTAMP    NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_question_stats_question FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
+    CONSTRAINT chk_question_stats_counts CHECK (times_correct <= times_served)
+);
+
+CREATE TABLE IF NOT EXISTS subtopic_cooccurrence (
+    subtopic_a_id INTEGER      NOT NULL,
+    subtopic_b_id INTEGER      NOT NULL,
+    score         NUMERIC(6,4) NOT NULL,
+    computed_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (subtopic_a_id, subtopic_b_id),
+    CONSTRAINT fk_cooccurrence_a FOREIGN KEY (subtopic_a_id) REFERENCES subtopics(id) ON DELETE CASCADE,
+    CONSTRAINT fk_cooccurrence_b FOREIGN KEY (subtopic_b_id) REFERENCES subtopics(id) ON DELETE CASCADE,
+    CONSTRAINT chk_cooccurrence_order CHECK (subtopic_a_id < subtopic_b_id)
+);
+
+CREATE TABLE IF NOT EXISTS adaptive_quiz_sessions (
+    id               SERIAL PRIMARY KEY,
+    attempt_id       INTEGER     NOT NULL,
+    student_id       INTEGER     NOT NULL,
+    course_id        INTEGER     NOT NULL,
+    target_length    INTEGER     NOT NULL DEFAULT 10,
+    questions_served INTEGER     NOT NULL DEFAULT 0,
+    strategy_version VARCHAR(20) NOT NULL DEFAULT 'v1',
+    status           VARCHAR(20) NOT NULL DEFAULT 'IN_PROGRESS',
+    created_at       TIMESTAMP   NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMP   NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_adaptive_sessions_attempt FOREIGN KEY (attempt_id) REFERENCES quiz_attempts(id) ON DELETE CASCADE,
+    CONSTRAINT fk_adaptive_sessions_student FOREIGN KEY (student_id) REFERENCES users(id)         ON DELETE CASCADE,
+    CONSTRAINT fk_adaptive_sessions_course  FOREIGN KEY (course_id)  REFERENCES courses(id)       ON DELETE CASCADE,
+    CONSTRAINT uq_adaptive_sessions_attempt UNIQUE (attempt_id),
+    CONSTRAINT chk_adaptive_sessions_status CHECK (status IN ('IN_PROGRESS', 'COMPLETED', 'ABANDONED', 'EXPIRED')),
+    CONSTRAINT chk_adaptive_sessions_length CHECK (target_length >= 1)
+);
+
+CREATE TABLE IF NOT EXISTS adaptive_served_questions (
+    id                  SERIAL PRIMARY KEY,
+    session_id          INTEGER      NOT NULL,
+    question_id         INTEGER      NOT NULL,
+    order_index         INTEGER      NOT NULL,
+    predicted_p_correct NUMERIC(5,4),
+    final_score         NUMERIC(8,4),
+    score_breakdown     TEXT,
+    source_tag          VARCHAR(40),
+    served_at           TIMESTAMP    NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_adaptive_served_session  FOREIGN KEY (session_id)  REFERENCES adaptive_quiz_sessions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_adaptive_served_question FOREIGN KEY (question_id) REFERENCES questions(id)              ON DELETE CASCADE,
+    CONSTRAINT uq_adaptive_served_session_question UNIQUE (session_id, question_id)
+);
+
