@@ -1616,3 +1616,37 @@ CREATE TABLE IF NOT EXISTS adaptive_served_questions (
     CONSTRAINT uq_adaptive_served_session_question UNIQUE (session_id, question_id)
 );
 
+-- =========================
+-- Step 60 / FR-I47: Performance Report Export Audit Logs & Background Jobs
+-- =========================
+CREATE TABLE IF NOT EXISTS performance_export_logs (
+    id                         SERIAL PRIMARY KEY,
+    job_id                     VARCHAR(64)  NOT NULL UNIQUE,
+    course_id                  INTEGER      NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    requested_by               INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    format                     VARCHAR(10)  NOT NULL,
+    assessment_type            VARCHAR(20)  NOT NULL DEFAULT 'ALL',
+    assessment_id              INTEGER,
+    start_date                 TIMESTAMP,
+    end_date                   TIMESTAMP,
+    published_only             BOOLEAN      NOT NULL DEFAULT TRUE,
+    include_completion_metrics BOOLEAN      NOT NULL DEFAULT TRUE,
+    include_missed_topics      BOOLEAN      NOT NULL DEFAULT TRUE,
+    execution_mode             VARCHAR(10)  NOT NULL DEFAULT 'SYNC',
+    status                     VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
+    row_count                  INTEGER      NOT NULL DEFAULT 0,
+    file_name                  VARCHAR(255),
+    storage_key                VARCHAR(500),
+    file_size_bytes            BIGINT,
+    sha256_checksum            VARCHAR(64),
+    error_message              TEXT,
+    requested_at               TIMESTAMP    NOT NULL DEFAULT NOW(),
+    started_at                 TIMESTAMP,
+    completed_at               TIMESTAMP,
+    downloaded_count           INTEGER      NOT NULL DEFAULT 0,
+    last_downloaded_at         TIMESTAMP,
+    CONSTRAINT chk_perf_export_format CHECK (format IN ('CSV', 'PDF')),
+    CONSTRAINT chk_perf_export_mode CHECK (execution_mode IN ('SYNC', 'ASYNC')),
+    CONSTRAINT chk_perf_export_status CHECK (status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'))
+);
+

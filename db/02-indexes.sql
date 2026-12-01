@@ -344,3 +344,11 @@ CREATE INDEX IF NOT EXISTS idx_exam_attempt_answers_question_marks
     ON exam_attempt_answers (question_id, marks_awarded);
 CREATE INDEX IF NOT EXISTS idx_questions_course_topic
     ON questions (course_id, topic);
+
+-- Step 60 / FR-I47: Performance Report Export Audit & Job Indexes
+CREATE INDEX IF NOT EXISTS idx_perf_export_logs_course_requested
+    ON performance_export_logs (course_id, requested_at DESC);
+CREATE INDEX IF NOT EXISTS idx_perf_export_logs_user_requested
+    ON performance_export_logs (requested_by, requested_at DESC);
+CREATE INDEX IF NOT EXISTS idx_perf_export_logs_status
+    ON performance_export_logs (status, requested_at DESC);
