@@ -1,6 +1,9 @@
 package com.olp.service;
 
 import com.olp.dto.AdminDashboardStatsResponse;
+import com.olp.dto.InstructorPerformanceResponse;
+import com.olp.repository.CertificateRepository;
+import com.olp.repository.ReviewRepository;
 import com.olp.repository.EnrollmentRepository;
 import com.olp.repository.PaymentRepository;
 import java.math.BigDecimal;
@@ -63,7 +66,11 @@ class AdminServiceTest {
     @Mock private CourseInstructorRepository courseInstructorRepository;
     @Mock private EnrollmentRepository enrollmentRepository; 
     @Mock private PaymentRepository paymentRepository;
+    @Mock
+private CertificateRepository certificateRepository;
 
+@Mock
+private ReviewRepository reviewRepository;
     @InjectMocks
     private AdminService adminService;
 
@@ -89,6 +96,8 @@ class AdminServiceTest {
         ReflectionTestUtils.setField(adminService, "courseInstructorRepository", courseInstructorRepository);    
         ReflectionTestUtils.setField(adminService, "enrollmentRepository", enrollmentRepository);
         ReflectionTestUtils.setField(adminService, "paymentRepository", paymentRepository);
+        ReflectionTestUtils.setField(adminService, "certificateRepository", certificateRepository);
+ReflectionTestUtils.setField(adminService, "reviewRepository", reviewRepository);
     }
 
     @Test
@@ -782,5 +791,49 @@ class AdminServiceTest {
       assertEquals(5L, stats.getTotalUsers());
       assertFalse(stats.isRevenueAvailable());
       assertNull(stats.getTotalRevenue());
+  }
+
+  @Test
+  void testGetInstructorPerformance_ReturnsSortedMetrics() {
+      when(courseRepository.summarizeCoursesByInstructor()).thenReturn(List.of(
+              new Object[]{2, "Dr. Chen", "chen@instructor.com", 3L, 2L},
+              new Object[]{4, "Prof. Lee", "lee@instructor.com", 5L, 4L}
+      ));
+      when(enrollmentRepository.countEnrollmentsByInstructor()).thenReturn(List.of(
+              new Object[]{2, 40L},
+              new Object[]{4, 100L}
+      ));
+      when(certificateRepository.countCertificatesByInstructor()).thenReturn(List.of(
+              new Object[]{2, 20L},
+              new Object[]{4, 50L}
+      ));
+      when(reviewRepository.summarizeRatingsByInstructor()).thenReturn(List.of(
+              new Object[]{2, 4.5, 10L},
+              new Object[]{4, 4.8, 25L}
+      ));
+
+      List<InstructorPerformanceResponse> list = adminService.getInstructorPerformance("totalEnrollments", "desc");
+
+      assertEquals(2, list.size());
+      assertEquals(4, list.get(0).getInstructorId());
+      assertEquals(100L, list.get(0).getTotalEnrollments());
+      assertEquals(50.0, list.get(0).getCompletionRate());
+      assertEquals(4.8, list.get(0).getAverageRating());
+  }
+
+  @Test
+  void testGetInstructorPerformance_NoEnrollmentsOrReviews_ReturnsNullsGracefully() {
+      when(courseRepository.summarizeCoursesByInstructor()).thenReturn(
+              java.util.Collections.singletonList(new Object[]{2, "Dr. Chen", "chen@instructor.com", 1L, 0L}));
+      when(enrollmentRepository.countEnrollmentsByInstructor()).thenReturn(List.of());
+      when(certificateRepository.countCertificatesByInstructor()).thenReturn(List.of());
+      when(reviewRepository.summarizeRatingsByInstructor()).thenReturn(List.of());
+
+      List<InstructorPerformanceResponse> list = adminService.getInstructorPerformance("totalCourses", "asc");
+
+      assertEquals(1, list.size());
+      assertNull(list.get(0).getCompletionRate());
+      assertNull(list.get(0).getAverageRating());
+      assertEquals(0L, list.get(0).getTotalReviews());
   }
 }

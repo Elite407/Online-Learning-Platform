@@ -182,4 +182,10 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
         @Param("search") String search,
         Pageable pageable
     );
+
+    @Query("SELECT c.instructor.id, c.instructor.name, c.instructor.email, COUNT(c), " +
+           "SUM(CASE WHEN c.status = com.olp.entity.CourseStatus.PUBLISHED THEN 1L ELSE 0L END) " +
+           "FROM Course c WHERE c.instructor IS NOT NULL " +
+           "GROUP BY c.instructor.id, c.instructor.name, c.instructor.email")
+    List<Object[]> summarizeCoursesByInstructor();
 }

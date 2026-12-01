@@ -57,4 +57,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer>
 
     @Query("SELECT e.student FROM Enrollment e WHERE e.course.id = :courseId ORDER BY e.enrolledAt ASC")
     List<User> findEnrolledStudentsByCourseId(@Param("courseId") Integer courseId);
+
+    @Query("SELECT e.course.instructor.id, COUNT(e) FROM Enrollment e " +
+           "WHERE e.course.instructor IS NOT NULL GROUP BY e.course.instructor.id")
+    List<Object[]> countEnrollmentsByInstructor();
 }
