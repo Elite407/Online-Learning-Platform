@@ -34,6 +34,7 @@ public class JwtUtil {
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("role", role)
+                .claim("purpose", "VERIFY_EMAIL".equals(role) ? "VERIFY_EMAIL" : "ACCESS")
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(signingKey)

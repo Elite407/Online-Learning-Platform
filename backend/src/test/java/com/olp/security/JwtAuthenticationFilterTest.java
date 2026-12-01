@@ -41,6 +41,7 @@ class JwtAuthenticationFilterTest {
         SecurityContextHolder.clearContext();
         when(jwtUtil.validateToken("token")).thenReturn(true);
         when(jwtUtil.getUserIdFromToken("token")).thenReturn(5);
+        when(jwtUtil.getPurposeFromToken("token")).thenReturn("ACCESS");
         when(jwtUtil.getRoleFromToken("token")).thenReturn("student");
     }
 

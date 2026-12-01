@@ -1,5 +1,5 @@
 import { authErrorMessage } from '../utils/authError';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import EarthCanvas from './EarthCanvas';
 import OtpAuthModal from './OtpAuthModal';
 import { useAuth } from '../context/AuthContext';
@@ -12,6 +12,8 @@ const GOOGLE_CLIENT_ID =
 
 export default function SignInPage({ onNavigateHome, onNavigateDashboard, initialNotice }) {
   const { login, register, setSession } = useAuth();
+
+  const googleButton = useRef(null);
 
   // Navigation & view modes
   const [isSignUp, setIsSignUp] = useState(false);
@@ -85,105 +87,34 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
   // INITIALIZE GOOGLE IDENTITY SERVICES (OFFICIAL MODERN WEB SDK)
   // =========================================================================
   useEffect(() => {
-    if (!window.google?.accounts?.id) return;
-
-    try {
-      window.google.accounts.id.initialize({
+    const script = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    const render = () => {
+      if (!googleButton.current || !window.google?.accounts?.id) return;
+      const identity = window.google.accounts.id;
+      identity.initialize({
         client_id: GOOGLE_CLIENT_ID,
-        callback: async (response) => {
-          if (response.credential) {
-            try {
-              const base64Url = response.credential.split('.')[1];
-              const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-              const jsonPayload = decodeURIComponent(
-                atob(base64)
-                  .split('')
-                  .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-                  .join('')
-              );
-              const payload = JSON.parse(jsonPayload);
-              await completeGoogleAuth(payload.email, payload.name, response.credential);
-            } catch (err) {
-              setAlertMessage({ type: 'error', text: 'Google authentication error: ' + err.message });
-            }
-          }
-        },
+        callback: response => completeGoogleAuth(response.credential),
       });
-    } catch (err) {
-      console.warn('Google Identity Services notice:', err);
-    }
+      identity.renderButton(googleButton.current, { theme: 'outline', size: 'large' });
+    };
+    script?.addEventListener('load', render);
+    render();
+    return () => script?.removeEventListener('load', render);
   }, [isSignUp, isForgotPassword, isVerifyingSignup]);
 
-  // =========================================================================
-  // GOOGLE SIGN-IN POPUP TRIGGER (accounts.google.com)
-  // =========================================================================
-  const handleGoogleSignIn = () => {
-    if (!window.google?.accounts?.oauth2) {
-      setAlertMessage({
-        type: 'error',
-        text: 'Google Sign-In SDK is loading. Please check your connection or refresh the page.',
-      });
-      return;
-    }
-
-    try {
-      setIsLoading(true);
-      setAlertMessage(null);
-
-      const client = window.google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_CLIENT_ID,
-        scope: 'openid email profile',
-        callback: async (tokenResponse) => {
-          if (tokenResponse.error) {
-            setIsLoading(false);
-            if (tokenResponse.error !== 'access_denied') {
-              setAlertMessage({
-                type: 'error',
-                text: `Google Sign-In: ${tokenResponse.error_description || tokenResponse.error}`,
-              });
-            }
-            return;
-          }
-
-          if (tokenResponse.access_token) {
-            try {
-              const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
-              });
-              const userInfo = await userInfoRes.json();
-              await completeGoogleAuth(userInfo.email, userInfo.name, tokenResponse.access_token);
-            } catch (err) {
-              setAlertMessage({
-                type: 'error',
-                text: 'Failed to retrieve profile from Google: ' + err.message,
-              });
-            } finally {
-              setIsLoading(false);
-            }
-          }
-        },
-      });
-
-      client.requestAccessToken();
-    } catch (err) {
-      setIsLoading(false);
-      setAlertMessage({ type: 'error', text: 'Error launching Google OAuth: ' + err.message });
-    }
-  };
-
-  const completeGoogleAuth = async (googleEmail, googleName = '', idToken = '') => {
+  const completeGoogleAuth = async (idToken) => {
     setIsLoading(true);
     setAlertMessage(null);
 
     try {
-      const data = await api.loginWithGoogle(googleEmail, googleName, idToken);
+      const { data } = await authAPI.loginWithGoogle({ idToken });
       localStorage.setItem('olp_token', data.token);
       localStorage.setItem('olp_user', JSON.stringify(data.user));
       if (setSession) setSession(data.token, data.user);
 
       setAlertMessage({
         type: 'success',
-        text: `Connected with Google (${googleEmail})! Welcome, ${data.user.name}.`,
+        text: `Connected with Google (${data.user.email})! Welcome, ${data.user.name}.`,
       });
 
       setTimeout(() => {
@@ -601,34 +532,7 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
                 </div>
 
                 {/* Google Sign-In Button */}
-                <div>
-                  <button
-                    type="button"
-                    onClick={handleGoogleSignIn}
-                    disabled={isLoading}
-                    className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-md border border-neutral-300 hover:bg-neutral-50 text-neutral-800 text-xs sm:text-sm font-medium transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-                  >
-                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-                      <path
-                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.15z"
-                        fill="#4285F4"
-                      />
-                      <path
-                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"
-                        fill="#34A853"
-                      />
-                      <path
-                        d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
-                        fill="#FBBC05"
-                      />
-                      <path
-                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
-                        fill="#EA4335"
-                      />
-                    </svg>
-                    <span>Continue with Google</span>
-                  </button>
-                </div>
+                <div ref={googleButton} />
 
                 <div className="pt-2 text-center text-xs sm:text-sm text-neutral-600">
                   {isSignUp ? (
