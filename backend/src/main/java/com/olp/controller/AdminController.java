@@ -1,6 +1,7 @@
 package com.olp.controller;
 
 import com.olp.dto.AdminDashboardStatsResponse;
+import com.olp.dto.InstructorPerformanceResponse;
 import com.olp.dto.AssignCourseInstructorRequest;
 import com.olp.dto.AdminUpdateUserRequest;
 import org.springframework.http.HttpStatus;
@@ -379,5 +380,14 @@ public class AdminController {
   @GetMapping("/dashboard/stats")
   public ResponseEntity<AdminDashboardStatsResponse> getDashboardStats() {
       return ResponseEntity.ok(adminService.getDashboardStats());
+  }
+  /**
+   * Per-instructor performance metrics across all their courses (FR-A22, ADM-029).
+   */
+  @GetMapping("/dashboard/instructors")
+  public ResponseEntity<List<InstructorPerformanceResponse>> getInstructorPerformance(
+          @RequestParam(defaultValue = "totalEnrollments") String sortBy,
+          @RequestParam(defaultValue = "desc") String sortDir) {
+      return ResponseEntity.ok(adminService.getInstructorPerformance(sortBy, sortDir));
   }
 }

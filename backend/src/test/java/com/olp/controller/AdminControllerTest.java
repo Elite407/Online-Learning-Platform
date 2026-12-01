@@ -1,6 +1,7 @@
 package com.olp.controller;
 
 import com.olp.dto.AdminDashboardStatsResponse;
+import com.olp.dto.InstructorPerformanceResponse;
 import java.math.BigDecimal;
 import java.util.Map;
 import com.olp.dto.AssignCourseInstructorRequest;
@@ -324,5 +325,18 @@ class AdminControllerTest {
       assertEquals(200, response.getStatusCode().value());
       assertEquals(10L, Objects.requireNonNull(response.getBody()).getTotalUsers());
       verify(adminService).getDashboardStats();
+  }
+  @Test
+  void testGetInstructorPerformance_Returns200() {
+      InstructorPerformanceResponse metric = new InstructorPerformanceResponse(
+              2, "Dr. Chen", "chen@instructor.com", 3L, 2L, 40L, 50.0, 4.5, 10L);
+      when(adminService.getInstructorPerformance("totalEnrollments", "desc")).thenReturn(List.of(metric));
+
+      ResponseEntity<List<InstructorPerformanceResponse>> response =
+              adminController.getInstructorPerformance("totalEnrollments", "desc");
+
+      assertEquals(200, response.getStatusCode().value());
+      assertEquals(1, Objects.requireNonNull(response.getBody()).size());
+      verify(adminService).getInstructorPerformance("totalEnrollments", "desc");
   }
 }
