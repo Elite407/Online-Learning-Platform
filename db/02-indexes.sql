@@ -272,6 +272,15 @@ CREATE INDEX IF NOT EXISTS idx_ai_synthesis_instructor ON ai_lecture_syntheses(i
 CREATE INDEX IF NOT EXISTS idx_ai_synthesis_review_status ON ai_lecture_syntheses(review_status);
 CREATE INDEX IF NOT EXISTS idx_ai_synthesis_published ON ai_lecture_syntheses(lesson_id, published_to_students);
 
+-- Adaptive Quiz
+CREATE INDEX IF NOT EXISTS idx_subtopics_course              ON subtopics(course_id);
+CREATE INDEX IF NOT EXISTS idx_question_subtopics_subtopic   ON question_subtopics(subtopic_id);
+CREATE INDEX IF NOT EXISTS idx_question_subtopics_question   ON question_subtopics(question_id);
+CREATE INDEX IF NOT EXISTS idx_mastery_student_subtopic      ON student_subtopic_mastery(student_id, subtopic_id);
+CREATE INDEX IF NOT EXISTS idx_mastery_student_updated       ON student_subtopic_mastery(student_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_adaptive_sessions_student     ON adaptive_quiz_sessions(student_id, course_id, status);
+CREATE INDEX IF NOT EXISTS idx_adaptive_served_session_order ON adaptive_served_questions(session_id, order_index);
+
 -- Two-Factor Tokens & Study Sessions Indexes (FR-A06, FR-S52)
 CREATE INDEX IF NOT EXISTS idx_two_factor_tokens_user_id ON two_factor_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_student_study_sessions_student_start ON student_study_sessions(student_id, starts_at_utc);

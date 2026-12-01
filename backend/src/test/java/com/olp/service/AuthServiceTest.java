@@ -50,6 +50,19 @@ class AuthServiceTest {
     private User activeStudent;
     private User pendingInstructor;
 
+    @Test
+    void googleIdentityCannotApprovePendingInstructor() {
+        GoogleLoginIdentity google = mock(GoogleLoginIdentity.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(authService, "googleIdentity", google);
+        var request = new com.olp.dto.GoogleAuthRequest(null, null, "test-credential");
+        when(google.verify(request)).thenReturn(new GoogleLoginIdentity.Identity(pendingInstructor.getEmail(), "Smith"));
+        when(userRepository.findByEmail(pendingInstructor.getEmail())).thenReturn(Optional.of(pendingInstructor));
+        assertThrows(AccountStatusException.class, () -> authService.loginOrRegisterWithGoogle(request));
+        assertEquals("pending", pendingInstructor.getAccountStatus());
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(jwtUtil);
+    }
+
     @BeforeEach
     void setUp() {
         activeStudent = new User("Alice", "alice@test.com", "encodedHash", "student", "active");
@@ -171,6 +184,7 @@ class AuthServiceTest {
     void testVerifyEmail_ValidToken_ReturnsSuccess() {
         String token = "validVerifyToken";
         when(jwtUtil.validateToken(token)).thenReturn(true);
+        when(jwtUtil.getPurposeFromToken(token)).thenReturn("VERIFY_EMAIL");
         when(jwtUtil.getUserIdFromToken(token)).thenReturn(2);
         when(userRepository.findById(2)).thenReturn(Optional.of(pendingInstructor));
 

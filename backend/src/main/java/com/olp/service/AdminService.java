@@ -1,6 +1,12 @@
 package com.olp.service;
 
 import com.olp.dto.AdminDashboardStatsResponse;
+import com.olp.dto.InstructorPerformanceResponse;
+import com.olp.repository.CertificateRepository;
+import com.olp.repository.ReviewRepository;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import com.olp.repository.EnrollmentRepository;
 import com.olp.repository.PaymentRepository;
 import java.math.BigDecimal;
@@ -68,6 +74,12 @@ private EnrollmentRepository enrollmentRepository;
 
 @Autowired(required = false)
 private PaymentRepository paymentRepository;
+
+@Autowired(required = false)
+private CertificateRepository certificateRepository;
+
+@Autowired(required = false)
+private ReviewRepository reviewRepository;
 @Autowired(required = false)
 private com.olp.security.UserSecurityIdentityCache userCache;
 
@@ -910,6 +922,101 @@ private com.olp.security.UserSecurityIdentityCache userCache;
               totalEnrollments,
               revenueAvailable,
               totalRevenue);
+  }
+
+      /**
+   * Per-instructor performance metrics across all their courses (FR-A22, ADM-029).
+   */
+  @Transactional(readOnly = true)
+  public List<InstructorPerformanceResponse> getInstructorPerformance(String sortBy, String sortDir) {
+      Map<Integer, Long> enrollmentMap = new HashMap<>();
+      if (enrollmentRepository != null) {
+          List<Object[]> rows = enrollmentRepository.countEnrollmentsByInstructor();
+          if (rows != null) {
+              for (Object[] r : rows) {
+                  if (r != null && r.length >= 2 && r[0] != null) {
+                      enrollmentMap.put(((Number) r[0]).intValue(), ((Number) r[1]).longValue());
+                  }
+              }
+          }
+      }
+
+      Map<Integer, Long> certMap = new HashMap<>();
+      if (certificateRepository != null) {
+          List<Object[]> rows = certificateRepository.countCertificatesByInstructor();
+          if (rows != null) {
+              for (Object[] r : rows) {
+                  if (r != null && r.length >= 2 && r[0] != null) {
+                      certMap.put(((Number) r[0]).intValue(), ((Number) r[1]).longValue());
+                  }
+              }
+          }
+      }
+
+      Map<Integer, double[]> ratingMap = new HashMap<>();
+      if (reviewRepository != null) {
+          List<Object[]> rows = reviewRepository.summarizeRatingsByInstructor();
+          if (rows != null) {
+              for (Object[] r : rows) {
+                  if (r != null && r.length >= 3 && r[0] != null) {
+                      double avg = r[1] != null ? ((Number) r[1]).doubleValue() : 0.0;
+                      double cnt = r[2] != null ? ((Number) r[2]).doubleValue() : 0.0;
+                      ratingMap.put(((Number) r[0]).intValue(), new double[]{avg, cnt});
+                  }
+              }
+          }
+      }
+
+      List<InstructorPerformanceResponse> results = new ArrayList<>();
+      List<Object[]> courseRows = courseRepository.summarizeCoursesByInstructor();
+      if (courseRows != null) {
+          for (Object[] row : courseRows) {
+              if (row == null || row.length < 5 || row[0] == null) {
+                  continue;
+              }
+              Integer instructorId = ((Number) row[0]).intValue();
+              String name = row[1] != null ? String.valueOf(row[1]) : "";
+              String email = row[2] != null ? String.valueOf(row[2]) : "";
+              long totalCourses = row[3] != null ? ((Number) row[3]).longValue() : 0L;
+              long publishedCourses = row[4] != null ? ((Number) row[4]).longValue() : 0L;
+
+              long enrollments = enrollmentMap.getOrDefault(instructorId, 0L);
+              Double completionRate = null;
+              if (enrollments > 0 && certificateRepository != null) {
+                  long certs = certMap.getOrDefault(instructorId, 0L);
+                  completionRate = Math.round((certs * 10000.0) / enrollments) / 100.0;
+              }
+
+              Double averageRating = null;
+              long totalReviews = 0L;
+              double[] ratingInfo = ratingMap.get(instructorId);
+              if (ratingInfo != null && ratingInfo[1] > 0) {
+                  averageRating = Math.round(ratingInfo[0] * 100.0) / 100.0;
+                  totalReviews = (long) ratingInfo[1];
+              }
+
+              results.add(new InstructorPerformanceResponse(
+                      instructorId, name, email, totalCourses, publishedCourses,
+                      enrollments, completionRate, averageRating, totalReviews));
+          }
+      }
+
+      Comparator<InstructorPerformanceResponse> comparator = switch (sortBy != null ? sortBy : "totalEnrollments") {
+          case "instructorName" -> Comparator.comparing(InstructorPerformanceResponse::getInstructorName,
+                  String.CASE_INSENSITIVE_ORDER);
+          case "totalCourses" -> Comparator.comparingLong(InstructorPerformanceResponse::getTotalCourses);
+          case "publishedCourses" -> Comparator.comparingLong(InstructorPerformanceResponse::getPublishedCourses);
+          case "completionRate" -> Comparator.comparing(InstructorPerformanceResponse::getCompletionRate,
+                  Comparator.nullsLast(Comparator.naturalOrder()));
+          case "averageRating" -> Comparator.comparing(InstructorPerformanceResponse::getAverageRating,
+                  Comparator.nullsLast(Comparator.naturalOrder()));
+          default -> Comparator.comparingLong(InstructorPerformanceResponse::getTotalEnrollments);
+      };
+      if (!"asc".equalsIgnoreCase(sortDir)) {
+          comparator = comparator.reversed();
+      }
+      results.sort(comparator);
+      return results;
   }
     // ===== Helper Methods =====
 
