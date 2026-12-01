@@ -106,6 +106,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        String purpose = jwtUtil.getPurposeFromToken(token);
+        if (!"ACCESS".equals(purpose) || !java.util.Set.of("student", "instructor", "admin").contains(role)) {
+            SecurityContextHolder.clearContext();
+            writeUnauthorized(response, "A login token is required");
+            return;
+        }
+
         // 3b. Check if active sessions for this user were invalidated (e.g. after
         // password reset)
         java.util.Date issuedAt = jwtUtil.getIssuedAtFromToken(token);
@@ -145,7 +152,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                 user,
                 null,
-                List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole())));
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
