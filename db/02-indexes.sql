@@ -336,3 +336,11 @@ CREATE INDEX IF NOT EXISTS idx_student_study_sessions_student_start ON student_s
 -- Step 42 / FR-I63: Enrolled Student Roster Indexes
 CREATE INDEX IF NOT EXISTS idx_enrollments_course_enrolled_at
     ON enrollments (course_id, enrolled_at DESC);
+
+-- Step 59 / FR-I46: Commonly Missed Topics & Question Accuracy Analytics Indexes
+CREATE INDEX IF NOT EXISTS idx_quiz_attempt_answers_question_status
+    ON quiz_attempt_answers (question_id, evaluation_status);
+CREATE INDEX IF NOT EXISTS idx_exam_attempt_answers_question_marks
+    ON exam_attempt_answers (question_id, marks_awarded);
+CREATE INDEX IF NOT EXISTS idx_questions_course_topic
+    ON questions (course_id, topic);
