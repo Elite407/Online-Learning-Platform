@@ -1,114 +1,96 @@
 package com.olp.controller;
 
-import java.util.List;
-import java.util.Map;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
 import com.olp.dto.AnnouncementRequest;
 import com.olp.dto.AnnouncementResponse;
 import com.olp.entity.User;
 import com.olp.service.InstructorAnnouncementService;
+import com.olp.service.NotificationService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+import java.util.Map;
+
+/**
+ * FR-I39 — Course Announcements Controller.
+ */
 @RestController
 @RequestMapping("/api")
 public class InstructorAnnouncementController {
 
     private final InstructorAnnouncementService announcementService;
+    private final NotificationService notificationService;
 
-    public InstructorAnnouncementController(InstructorAnnouncementService announcementService) {
+    public InstructorAnnouncementController(
+            InstructorAnnouncementService announcementService,
+            NotificationService notificationService) {
         this.announcementService = announcementService;
+        this.notificationService = notificationService;
     }
 
     @PostMapping("/instructor/courses/{courseId}/announcements")
-    public ResponseEntity<?> createAnnouncement(
+    @PreAuthorize("hasRole('instructor') or hasRole('admin')")
+    public ResponseEntity<AnnouncementResponse> createAnnouncement(
             @PathVariable Integer courseId,
-            @RequestBody AnnouncementRequest request,
-            @AuthenticationPrincipal User currentUser) {
-        if (currentUser == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Unauthorized"));
-        }
-        try {
-            AnnouncementResponse created = announcementService.createAnnouncement(courseId, request, currentUser);
-            return ResponseEntity.status(HttpStatus.CREATED).body(created);
-        } catch (SecurityException ex) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
-        }
+            @Valid @RequestBody AnnouncementRequest request,
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        AnnouncementResponse created = announcementService.createAnnouncement(
+                currentUser.getId(),
+                courseId,
+                request
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @GetMapping("/instructor/courses/{courseId}/announcements")
-    public ResponseEntity<?> getCourseAnnouncementsForInstructor(
+    @PreAuthorize("hasRole('instructor') or hasRole('admin')")
+    public ResponseEntity<List<AnnouncementResponse>> getInstructorCourseAnnouncements(
             @PathVariable Integer courseId,
-            @AuthenticationPrincipal User currentUser) {
-        if (currentUser == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Unauthorized"));
-        }
-        try {
-            List<AnnouncementResponse> list = announcementService.getCourseAnnouncementsForInstructor(courseId, currentUser);
-            return ResponseEntity.ok(list);
-        } catch (SecurityException ex) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
-        }
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        List<AnnouncementResponse> announcements = announcementService.getCourseAnnouncementsForInstructor(
+                currentUser.getId(),
+                courseId
+        );
+        return ResponseEntity.ok(announcements);
     }
 
-    @GetMapping("/instructor/announcements")
-    public ResponseEntity<?> getInstructorAnnouncements(@AuthenticationPrincipal User currentUser) {
-        if (currentUser == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Unauthorized"));
-        }
-        try {
-            List<AnnouncementResponse> list = announcementService.getInstructorAnnouncements(currentUser);
-            return ResponseEntity.ok(list);
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
-        }
-    }
-
-    @DeleteMapping("/instructor/announcements/{announcementId}")
-    public ResponseEntity<?> deleteAnnouncement(
+    @PutMapping("/instructor/courses/{courseId}/announcements/{announcementId}")
+    @PreAuthorize("hasRole('instructor') or hasRole('admin')")
+    public ResponseEntity<AnnouncementResponse> updateAnnouncement(
+            @PathVariable Integer courseId,
             @PathVariable Integer announcementId,
-            @AuthenticationPrincipal User currentUser) {
-        if (currentUser == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Unauthorized"));
-        }
-        try {
-            announcementService.deleteAnnouncement(announcementId, currentUser);
-            return ResponseEntity.ok(Map.of("message", "Announcement deleted successfully"));
-        } catch (SecurityException ex) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
-        }
+            @Valid @RequestBody AnnouncementRequest request,
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        AnnouncementResponse updated = announcementService.updateAnnouncement(
+                currentUser.getId(),
+                courseId,
+                announcementId,
+                request
+        );
+        return ResponseEntity.ok(updated);
+    }
+
+    @DeleteMapping("/instructor/courses/{courseId}/announcements/{announcementId}")
+    @PreAuthorize("hasRole('instructor') or hasRole('admin')")
+    public ResponseEntity<Map<String, String>> deleteAnnouncement(
+            @PathVariable Integer courseId,
+            @PathVariable Integer announcementId,
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        announcementService.deleteAnnouncement(currentUser.getId(), courseId, announcementId);
+        return ResponseEntity.ok(Map.of("message", "Announcement deleted successfully"));
     }
 
     @GetMapping("/courses/{courseId}/announcements")
-    public ResponseEntity<?> getCourseAnnouncementsForStudent(
-            @PathVariable Integer courseId,
-            @AuthenticationPrincipal User currentUser) {
-        if (currentUser == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Unauthorized"));
-        }
-        try {
-            List<AnnouncementResponse> list = announcementService.getCourseAnnouncementsForViewer(courseId, currentUser);
-            return ResponseEntity.ok(list);
-        } catch (SecurityException ex) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
-        }
+    public ResponseEntity<List<AnnouncementResponse>> getPublicCourseAnnouncements(
+            @PathVariable Integer courseId) {
+        return ResponseEntity.ok(announcementService.getCourseAnnouncementsPublic(courseId));
     }
 }
-

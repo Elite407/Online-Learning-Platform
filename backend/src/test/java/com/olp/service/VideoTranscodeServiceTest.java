@@ -4,6 +4,7 @@ import com.olp.entity.*;
 import com.olp.event.VideoProcessingStatusEvent;
 import com.olp.repository.LessonRepository;
 import com.olp.repository.VideoUploadRepository;
+import com.olp.service.storage.ObjectStorageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,6 +13,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.io.InputStream;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
@@ -30,6 +32,8 @@ class VideoTranscodeServiceTest {
     private EmailService emailService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private ObjectStorageService objectStorageService;
 
     @InjectMocks
     private VideoTranscodeService videoTranscodeService;
@@ -69,6 +73,8 @@ class VideoTranscodeServiceTest {
         verify(emailService, times(1)).sendVideoProcessingStatusEmail(
                 eq("chen@olp.com"), eq("Dr. Chen"), eq("streams.mp4"), eq("Introduction to Streams"), eq("READY"), isNull());
         verify(eventPublisher, times(1)).publishEvent(any(VideoProcessingStatusEvent.class));
+        verify(objectStorageService, atLeastOnce()).upload(eq("media/hls/upload-42/master.m3u8"), any(InputStream.class), anyLong(), eq("application/vnd.apple.mpegurl"));
+        verify(objectStorageService, atLeastOnce()).upload(eq("media/dash/upload-42/manifest.mpd"), any(InputStream.class), anyLong(), eq("application/dash+xml"));
     }
 
     @Test

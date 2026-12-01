@@ -1,8 +1,8 @@
 package com.olp.dto;
 
-import java.time.LocalDateTime;
-
 import com.olp.entity.CourseAnnouncement;
+
+import java.time.LocalDateTime;
 
 public class AnnouncementResponse {
 
@@ -12,14 +12,19 @@ public class AnnouncementResponse {
     private Integer instructorId;
     private String instructorName;
     private String title;
-    private String body;
+    private String content;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private Integer notifiedStudentCount;
 
     public AnnouncementResponse() {
     }
 
     public static AnnouncementResponse fromEntity(CourseAnnouncement announcement) {
+        return fromEntity(announcement, null);
+    }
+
+    public static AnnouncementResponse fromEntity(CourseAnnouncement announcement, Integer notifiedStudentCount) {
         AnnouncementResponse response = new AnnouncementResponse();
         response.setId(announcement.getId());
         if (announcement.getCourse() != null) {
@@ -31,9 +36,10 @@ public class AnnouncementResponse {
             response.setInstructorName(announcement.getInstructor().getName());
         }
         response.setTitle(announcement.getTitle());
-        response.setBody(announcement.getBody());
+        response.setContent(announcement.getContent());
         response.setCreatedAt(announcement.getCreatedAt());
         response.setUpdatedAt(announcement.getUpdatedAt());
+        response.setNotifiedStudentCount(notifiedStudentCount);
         return response;
     }
 
@@ -85,12 +91,12 @@ public class AnnouncementResponse {
         this.title = title;
     }
 
-    public String getBody() {
-        return body;
+    public String getContent() {
+        return content;
     }
 
-    public void setBody(String body) {
-        this.body = body;
+    public void setContent(String content) {
+        this.content = content;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -107,6 +113,14 @@ public class AnnouncementResponse {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Integer getNotifiedStudentCount() {
+        return notifiedStudentCount;
+    }
+
+    public void setNotifiedStudentCount(Integer notifiedStudentCount) {
+        this.notifiedStudentCount = notifiedStudentCount;
     }
 }
 

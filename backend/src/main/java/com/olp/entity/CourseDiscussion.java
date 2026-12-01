@@ -1,21 +1,14 @@
 package com.olp.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
 
+/**
+ * Entity representing a course question or discussion thread (FR-I40, FR-S63, FR-S64).
+ */
 @Entity
 @Table(name = "course_discussions")
 public class CourseDiscussion {
@@ -29,27 +22,33 @@ public class CourseDiscussion {
     private Course course;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "lecture_id")
-    private Lecture lecture;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "author_id", nullable = false)
-    private User author;
+    @JoinColumn(name = "student_id", nullable = false)
+    private User student;
 
     @NotBlank(message = "Question title is required")
     @Size(max = 255)
-    @Column(nullable = false, length = 255)
+    @Column(name = "title", length = 255, nullable = false)
     private String title;
 
     @NotBlank(message = "Question content is required")
-    @Column(nullable = false, columnDefinition = "TEXT")
+    @Column(name = "content", columnDefinition = "TEXT", nullable = false)
     private String content;
 
+    @Column(name = "category", length = 50, nullable = false)
+    private String category = "GENERAL";
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lecture_id")
+    private Lecture lecture;
+
     @Column(name = "is_answered", nullable = false)
-    private boolean answered = false;
+    private Boolean isAnswered = false;
 
     @Column(name = "is_pinned", nullable = false)
-    private boolean pinned = false;
+    private Boolean isPinned = false;
+
+    @Column(name = "upvotes", nullable = false)
+    private Integer upvotes = 0;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -57,15 +56,30 @@ public class CourseDiscussion {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    public CourseDiscussion() {
-    }
+    public CourseDiscussion() {}
 
     public CourseDiscussion(Course course, Lecture lecture, User author, String title, String content) {
         this.course = course;
         this.lecture = lecture;
-        this.author = author;
+        this.student = author;
         this.title = title;
         this.content = content;
+        this.category = "QUESTIONS";
+        this.isAnswered = false;
+        this.isPinned = false;
+        this.upvotes = 0;
+    }
+
+    public CourseDiscussion(Course course, User student, String title, String content, String category, Lecture lecture) {
+        this.course = course;
+        this.student = student;
+        this.title = title;
+        this.content = content;
+        this.category = category != null ? category : "GENERAL";
+        this.lecture = lecture;
+        this.isAnswered = false;
+        this.isPinned = false;
+        this.upvotes = 0;
     }
 
     @PrePersist
@@ -76,6 +90,18 @@ public class CourseDiscussion {
         }
         if (this.updatedAt == null) {
             this.updatedAt = now;
+        }
+        if (this.category == null) {
+            this.category = "GENERAL";
+        }
+        if (this.isAnswered == null) {
+            this.isAnswered = false;
+        }
+        if (this.isPinned == null) {
+            this.isPinned = false;
+        }
+        if (this.upvotes == null) {
+            this.upvotes = 0;
         }
     }
 
@@ -100,20 +126,20 @@ public class CourseDiscussion {
         this.course = course;
     }
 
-    public Lecture getLecture() {
-        return lecture;
+    public User getStudent() {
+        return student;
     }
 
-    public void setLecture(Lecture lecture) {
-        this.lecture = lecture;
+    public void setStudent(User student) {
+        this.student = student;
     }
 
     public User getAuthor() {
-        return author;
+        return student;
     }
 
     public void setAuthor(User author) {
-        this.author = author;
+        this.student = author;
     }
 
     public String getTitle() {
@@ -132,20 +158,60 @@ public class CourseDiscussion {
         this.content = content;
     }
 
+    public String getCategory() {
+        return category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category;
+    }
+
+    public Lecture getLecture() {
+        return lecture;
+    }
+
+    public void setLecture(Lecture lecture) {
+        this.lecture = lecture;
+    }
+
+    public Boolean getIsAnswered() {
+        return isAnswered;
+    }
+
+    public void setIsAnswered(Boolean isAnswered) {
+        this.isAnswered = isAnswered;
+    }
+
     public boolean isAnswered() {
-        return answered;
+        return Boolean.TRUE.equals(isAnswered);
     }
 
     public void setAnswered(boolean answered) {
-        this.answered = answered;
+        this.isAnswered = answered;
+    }
+
+    public Boolean getIsPinned() {
+        return isPinned;
+    }
+
+    public void setIsPinned(Boolean isPinned) {
+        this.isPinned = isPinned;
     }
 
     public boolean isPinned() {
-        return pinned;
+        return Boolean.TRUE.equals(isPinned);
     }
 
     public void setPinned(boolean pinned) {
-        this.pinned = pinned;
+        this.isPinned = pinned;
+    }
+
+    public Integer getUpvotes() {
+        return upvotes;
+    }
+
+    public void setUpvotes(Integer upvotes) {
+        this.upvotes = upvotes;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -164,4 +230,3 @@ public class CourseDiscussion {
         this.updatedAt = updatedAt;
     }
 }
-

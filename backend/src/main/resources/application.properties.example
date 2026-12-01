@@ -5,9 +5,9 @@
 # ==============================================================================
 
 # Database Connection (Neon Cloud or Local PostgreSQL)
-spring.datasource.url=jdbc:postgresql://<HOST>:<PORT>/<DATABASE>?sslmode=require
-spring.datasource.username=<USERNAME>
-spring.datasource.password=<PASSWORD>
+spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:postgresql://<HOST>:<PORT>/<DATABASE>?sslmode=require}
+spring.datasource.username=${SPRING_DATASOURCE_USERNAME:<USERNAME>}
+spring.datasource.password=${SPRING_DATASOURCE_PASSWORD:<PASSWORD>}
 spring.datasource.driver-class-name=org.postgresql.Driver
 
 # JPA / Hibernate
@@ -15,12 +15,25 @@ spring.jpa.hibernate.ddl-auto=validate
 spring.jpa.show-sql=false
 spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
 
+# Flyway Database Migration
+spring.flyway.enabled=${FLYWAY_ENABLED:true}
+spring.flyway.baseline-on-migrate=true
+spring.flyway.baseline-version=0
+spring.flyway.locations=classpath:db/migration
+spring.flyway.validate-on-migrate=true
+
 # JWT Security
-jwt.secret=<YOUR_BASE64_ENCODED_256BIT_SECRET>
-jwt.expiration=86400000
+app.jwt.secret=${JWT_SECRET:this-is-a-dev-only-secret-key-that-must-be-at-least-256-bits-long-for-HS256}
+app.jwt.expiration-ms=${JWT_EXPIRATION_MS:86400000}
+jwt.secret=${JWT_SECRET:this-is-a-dev-only-secret-key-that-must-be-at-least-256-bits-long-for-HS256}
+jwt.expiration=${JWT_EXPIRATION_MS:86400000}
 
 # Server Port
-server.port=8080
+server.port=${PORT:8080}
+
+# Application Base URLs (for email verification, password resets, and redirect links)
+app.public-api-url=${PUBLIC_API_URL:http://localhost:8080}
+app.frontend-url=${FRONTEND_URL:http://localhost:3000}
 
 # File Upload Configuration (FR-I04: Profile Picture & Credentials)
 spring.servlet.multipart.max-file-size=10MB
@@ -29,4 +42,34 @@ app.upload.dir=uploads
 
 # CORS Configuration (optional, defaults to localhost:* and 127.0.0.1:*)
 app.cors.allowed-origins=${FRONTEND_URL:}
+
+# Bounded Async Task Executor
+app.async.core-pool-size=${ASYNC_CORE_POOL_SIZE:4}
+app.async.max-pool-size=${ASYNC_MAX_POOL_SIZE:16}
+app.async.queue-capacity=${ASYNC_QUEUE_CAPACITY:100}
+app.async.thread-name-prefix=olp-async-
+app.async.await-termination-seconds=30
+
+# Email Delivery Policy (fail fast on unconfigured SMTP in production)
+app.mail.fail-on-unconfigured=${FAIL_ON_UNCONFIGURED_MAIL:false}
+
+# User Security Identity Cache
+app.auth.cache-ttl-seconds=${AUTH_CACHE_TTL_SECONDS:180}
+app.auth.cache-max-capacity=${AUTH_CACHE_MAX_CAPACITY:10000}
+
+# Cloud Object Storage (Issue #277, FR-I13, FR-I14)
+# Provider options: local (default, filesystem with HMAC presigned simulation), s3 (AWS S3), r2 (Cloudflare R2)
+app.storage.provider=${STORAGE_PROVIDER:local}
+app.storage.upload-dir=${STORAGE_UPLOAD_DIR:uploads}
+app.storage.public-base-url=${STORAGE_PUBLIC_BASE_URL:}
+app.storage.s3.endpoint=${S3_ENDPOINT:}
+app.storage.s3.region=${S3_REGION:us-east-1}
+app.storage.s3.bucket-name=${S3_BUCKET_NAME:}
+app.storage.s3.access-key=${S3_ACCESS_KEY:}
+app.storage.s3.secret-key=${S3_SECRET_KEY:}
+app.storage.s3.path-style-access=${S3_PATH_STYLE_ACCESS:false}
+
+
+
+
 

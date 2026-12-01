@@ -19,6 +19,7 @@ import java.util.Map;
 
 /**
  * Step 5 / FR-I70: Reusable Notification Centre service supporting both in-app and email channels.
+ * Other modules (Persons 1, 2, and 3) call notify(user, type, payload) to dispatch notifications.
  */
 @Service
 public class NotificationService {
@@ -36,6 +37,9 @@ public class NotificationService {
         this.emailService = emailService;
     }
 
+    /**
+     * Resolves the authenticated User entity from Spring Security Authentication.
+     */
     public User resolveUser(Authentication authentication) {
         if (authentication == null || authentication.getPrincipal() == null) {
             throw new InvalidCredentialsException("User is not authenticated");
@@ -49,6 +53,9 @@ public class NotificationService {
                 .orElseThrow(() -> new InvalidCredentialsException("User not found"));
     }
 
+    /**
+     * Core reusable notify(user, type, payload) method with in-app persistence and email channel.
+     */
     @Transactional
     public NotificationResponse notify(User recipient, String type, NotificationPayload payload) {
         if (recipient == null || recipient.getId() == null) {
@@ -84,6 +91,9 @@ public class NotificationService {
         return NotificationResponse.fromEntity(saved);
     }
 
+    /**
+     * Convenience overload accepting a Map payload (keys: "title", "message", "link", "sendEmail").
+     */
     @Transactional
     public NotificationResponse notify(User recipient, String type, Map<String, Object> payloadMap) {
         if (payloadMap == null) {
@@ -99,11 +109,17 @@ public class NotificationService {
         return notify(recipient, type, payload);
     }
 
+    /**
+     * Convenience overload for quick notifications.
+     */
     @Transactional
     public NotificationResponse notify(User recipient, String type, String message, String link) {
         return notify(recipient, type, NotificationPayload.of(null, message, link));
     }
 
+    /**
+     * Batch helper to notify multiple users (e.g., all enrolled students in a course).
+     */
     @Transactional
     public List<NotificationResponse> notifyUsers(Iterable<User> recipients, String type, NotificationPayload payload) {
         List<NotificationResponse> results = new ArrayList<>();
@@ -118,6 +134,9 @@ public class NotificationService {
         return results;
     }
 
+    /**
+     * List notifications for the authenticated user (all or unread only).
+     */
     @Transactional(readOnly = true)
     public List<NotificationResponse> getUserNotifications(User currentUser, boolean unreadOnly) {
         if (currentUser == null || currentUser.getId() == null) {
@@ -132,6 +151,9 @@ public class NotificationService {
                 .toList();
     }
 
+    /**
+     * Get the count of unread notifications for the badge.
+     */
     @Transactional(readOnly = true)
     public long getUnreadCount(User currentUser) {
         if (currentUser == null || currentUser.getId() == null) {
@@ -140,6 +162,9 @@ public class NotificationService {
         return notificationRepository.countUnreadByUserId(currentUser.getId());
     }
 
+    /**
+     * Mark a single notification owned by the user as read.
+     */
     @Transactional
     public NotificationResponse markAsRead(User currentUser, Integer notificationId) {
         if (currentUser == null || currentUser.getId() == null) {
@@ -161,6 +186,9 @@ public class NotificationService {
         return NotificationResponse.fromEntity(notification);
     }
 
+    /**
+     * Mark all unread notifications for the user as read.
+     */
     @Transactional
     public int markAllAsRead(User currentUser) {
         if (currentUser == null || currentUser.getId() == null) {
@@ -171,12 +199,12 @@ public class NotificationService {
 
     private String formatDefaultTitle(String normalizedType) {
         return switch (normalizedType) {
-            case "ANNOUNCEMENT", "COURSE_ANNOUNCEMENT" -> "New Course Announcement";
-            case "DISCUSSION_REPLY", "QNA_REPLY" -> "New Discussion Reply";
-            case "DISCUSSION_QUESTION" -> "New Student Question";
-            case "DIRECT_MESSAGE", "MESSAGE" -> "New Direct Message";
-            case "REVIEW_RESPONSE" -> "Instructor Replied to Your Review";
-            case "PAYOUT", "FINANCE" -> "Payout & Royalty Update";
+            case "ANNOUNCEMENT" -> "New Course Announcement";
+            case "DISCUSSION_REPLY" -> "New Discussion Reply";
+            case "MODERATION" -> "Discussion Moderation Notice";
+            case "DEADLINE", "ASSIGNMENT_DUE" -> "Upcoming Deadline Reminder";
+            case "CONTENT_RELEASE" -> "New Course Content Released";
+            case "EXAM_SCHEDULED" -> "New Exam / Quiz Scheduled";
             default -> "Platform Notification";
         };
     }

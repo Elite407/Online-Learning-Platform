@@ -1,91 +1,96 @@
 package com.olp.service;
 
-import java.util.List;
-import java.util.stream.Collectors;
-
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import com.olp.dto.AnnouncementRequest;
 import com.olp.dto.AnnouncementResponse;
 import com.olp.dto.NotificationPayload;
 import com.olp.entity.Course;
 import com.olp.entity.CourseAnnouncement;
 import com.olp.entity.User;
+import com.olp.exception.ResourceNotFoundException;
 import com.olp.repository.CourseAnnouncementRepository;
+import com.olp.repository.CourseInstructorRepository;
 import com.olp.repository.CourseRepository;
 import com.olp.repository.EnrollmentRepository;
+import com.olp.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * FR-I39 — Course Announcements Service.
+ * Allows instructors and co-instructors to broadcast announcements to all enrolled students
+ * and view/manage the announcement history for a course.
+ */
 @Service
 public class InstructorAnnouncementService {
 
+    public static final String NOTIFICATION_TYPE_COURSE_ANNOUNCEMENT = "COURSE_ANNOUNCEMENT";
+
     private final CourseAnnouncementRepository announcementRepository;
     private final CourseRepository courseRepository;
+    private final CourseInstructorRepository courseInstructorRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final UserRepository userRepository;
     private final NotificationService notificationService;
 
     public InstructorAnnouncementService(
             CourseAnnouncementRepository announcementRepository,
             CourseRepository courseRepository,
+            CourseInstructorRepository courseInstructorRepository,
             EnrollmentRepository enrollmentRepository,
+            UserRepository userRepository,
             NotificationService notificationService) {
         this.announcementRepository = announcementRepository;
         this.courseRepository = courseRepository;
+        this.courseInstructorRepository = courseInstructorRepository;
         this.enrollmentRepository = enrollmentRepository;
+        this.userRepository = userRepository;
         this.notificationService = notificationService;
     }
 
     @Transactional
-    public AnnouncementResponse createAnnouncement(Integer courseId, AnnouncementRequest request, User currentUser) {
-        if (courseId == null) {
-            throw new IllegalArgumentException("Course ID is required");
-        }
-        if (request == null || request.getTitle() == null || request.getTitle().trim().isEmpty()) {
+    public AnnouncementResponse createAnnouncement(Integer instructorId, Integer courseId, AnnouncementRequest request) {
+        Course course = verifyCourseAccess(instructorId, courseId);
+        User instructor = userRepository.findById(instructorId)
+                .orElseThrow(() -> new ResourceNotFoundException("Instructor not found with ID: " + instructorId));
+
+        if (request == null || request.getTitle() == null || request.getTitle().isBlank()) {
             throw new IllegalArgumentException("Announcement title is required");
         }
-        if (request.getBody() == null || request.getBody().trim().isEmpty()) {
-            throw new IllegalArgumentException("Announcement body is required");
+        if (request.getContent() == null || request.getContent().isBlank()) {
+            throw new IllegalArgumentException("Announcement content is required");
         }
 
-        Course course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new IllegalArgumentException("Course not found"));
-
-        validateInstructorOwnership(course, currentUser);
-
-        CourseAnnouncement announcement = new CourseAnnouncement();
-        announcement.setCourse(course);
-        announcement.setInstructor(currentUser);
-        announcement.setTitle(request.getTitle().trim());
-        announcement.setBody(request.getBody().trim());
-
+        CourseAnnouncement announcement = new CourseAnnouncement(
+                course,
+                instructor,
+                request.getTitle().trim(),
+                request.getContent().trim()
+        );
         CourseAnnouncement saved = announcementRepository.save(announcement);
 
-        String notificationTitle = "New Announcement in " + course.getTitle() + ": " + saved.getTitle();
-        String link = "/courses/" + course.getId() + "/announcements";
+        List<User> enrolledStudents = enrollmentRepository.findEnrolledStudentsByCourseId(courseId);
         NotificationPayload payload = new NotificationPayload(
-                notificationTitle,
-                saved.getBody(),
-                link)
-                .withMetadata("courseId", course.getId())
+                "New Announcement in " + course.getTitle() + ": " + saved.getTitle(),
+                saved.getContent(),
+                "/courses/" + courseId
+        )
+                .withMetadata("courseId", courseId)
                 .withMetadata("courseTitle", course.getTitle())
-                .withMetadata("announcementId", saved.getId());
+                .withMetadata("announcementId", saved.getId())
+                .withMetadata("instructorName", instructor.getName());
 
-        List<User> enrolledStudents = enrollmentRepository.findEnrolledStudentsByCourseId(course.getId());
-        notificationService.notifyUsers(enrolledStudents, "COURSE_ANNOUNCEMENT", payload);
+        notificationService.notifyUsers(enrolledStudents, NOTIFICATION_TYPE_COURSE_ANNOUNCEMENT, payload);
 
-        return AnnouncementResponse.fromEntity(saved);
+        return AnnouncementResponse.fromEntity(saved, enrolledStudents.size());
     }
 
     @Transactional(readOnly = true)
-    public List<AnnouncementResponse> getCourseAnnouncementsForInstructor(Integer courseId, User currentUser) {
-        if (courseId == null) {
-            throw new IllegalArgumentException("Course ID is required");
-        }
-        Course course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new IllegalArgumentException("Course not found"));
-
-        validateInstructorOwnership(course, currentUser);
-
+    public List<AnnouncementResponse> getCourseAnnouncementsForInstructor(Integer instructorId, Integer courseId) {
+        verifyCourseAccess(instructorId, courseId);
         return announcementRepository.findByCourseIdOrderByCreatedAtDesc(courseId)
                 .stream()
                 .map(AnnouncementResponse::fromEntity)
@@ -93,36 +98,10 @@ public class InstructorAnnouncementService {
     }
 
     @Transactional(readOnly = true)
-    public List<AnnouncementResponse> getInstructorAnnouncements(User currentUser) {
-        if (currentUser == null) {
-            throw new IllegalArgumentException("Unauthorized");
+    public List<AnnouncementResponse> getCourseAnnouncementsPublic(Integer courseId) {
+        if (!courseRepository.existsById(courseId)) {
+            throw new ResourceNotFoundException("Course not found with ID: " + courseId);
         }
-        return announcementRepository.findByInstructorIdOrderByCreatedAtDesc(currentUser.getId())
-                .stream()
-                .map(AnnouncementResponse::fromEntity)
-                .collect(Collectors.toList());
-    }
-
-    @Transactional(readOnly = true)
-    public List<AnnouncementResponse> getCourseAnnouncementsForViewer(Integer courseId, User currentUser) {
-        if (courseId == null) {
-            throw new IllegalArgumentException("Course ID is required");
-        }
-        if (currentUser == null) {
-            throw new IllegalArgumentException("Unauthorized");
-        }
-        Course course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new IllegalArgumentException("Course not found"));
-
-        boolean isAdmin = "ADMIN".equalsIgnoreCase(currentUser.getRole());
-        boolean isOwner = course.getInstructor() != null
-                && course.getInstructor().getId().equals(currentUser.getId());
-        boolean isEnrolled = enrollmentRepository.existsByStudentIdAndCourseId(currentUser.getId(), courseId);
-
-        if (!isAdmin && !isOwner && !isEnrolled) {
-            throw new SecurityException("Access denied: you must be enrolled in or own this course to view announcements");
-        }
-
         return announcementRepository.findByCourseIdOrderByCreatedAtDesc(courseId)
                 .stream()
                 .map(AnnouncementResponse::fromEntity)
@@ -130,28 +109,46 @@ public class InstructorAnnouncementService {
     }
 
     @Transactional
-    public void deleteAnnouncement(Integer announcementId, User currentUser) {
-        if (announcementId == null) {
-            throw new IllegalArgumentException("Announcement ID is required");
+    public AnnouncementResponse updateAnnouncement(
+            Integer instructorId,
+            Integer courseId,
+            Integer announcementId,
+            AnnouncementRequest request) {
+        verifyCourseAccess(instructorId, courseId);
+        CourseAnnouncement announcement = announcementRepository.findByIdAndCourseId(announcementId, courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Announcement not found with ID: " + announcementId));
+
+        if (request == null || request.getTitle() == null || request.getTitle().isBlank()) {
+            throw new IllegalArgumentException("Announcement title is required");
         }
-        CourseAnnouncement announcement = announcementRepository.findById(announcementId)
-                .orElseThrow(() -> new IllegalArgumentException("Announcement not found"));
+        if (request.getContent() == null || request.getContent().isBlank()) {
+            throw new IllegalArgumentException("Announcement content is required");
+        }
 
-        validateInstructorOwnership(announcement.getCourse(), currentUser);
+        announcement.setTitle(request.getTitle().trim());
+        announcement.setContent(request.getContent().trim());
+        CourseAnnouncement updated = announcementRepository.save(announcement);
+        return AnnouncementResponse.fromEntity(updated);
+    }
 
+    @Transactional
+    public void deleteAnnouncement(Integer instructorId, Integer courseId, Integer announcementId) {
+        verifyCourseAccess(instructorId, courseId);
+        CourseAnnouncement announcement = announcementRepository.findByIdAndCourseId(announcementId, courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Announcement not found with ID: " + announcementId));
         announcementRepository.delete(announcement);
     }
 
-    private void validateInstructorOwnership(Course course, User currentUser) {
-        if (currentUser == null) {
-            throw new IllegalArgumentException("Unauthorized");
-        }
-        boolean isAdmin = "ADMIN".equalsIgnoreCase(currentUser.getRole());
-        boolean isOwner = course.getInstructor() != null
-                && course.getInstructor().getId().equals(currentUser.getId());
+    private Course verifyCourseAccess(Integer userId, Integer courseId) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found with ID: " + courseId));
 
-        if (!isAdmin && !isOwner) {
-            throw new SecurityException("Access denied: only the course instructor can manage announcements");
+        boolean isOwner = course.getInstructor() != null && course.getInstructor().getId().equals(userId);
+        boolean isCoInstructor = courseInstructorRepository.existsByCourseIdAndInstructorId(courseId, userId);
+
+        if (!isOwner && !isCoInstructor) {
+            throw new AccessDeniedException("You do not have permission to manage announcements for this course");
         }
+        return course;
     }
 }

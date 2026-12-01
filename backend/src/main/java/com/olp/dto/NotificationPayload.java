@@ -91,4 +91,3 @@ public class NotificationPayload {
         this.metadata = metadata;
     }
 }
-

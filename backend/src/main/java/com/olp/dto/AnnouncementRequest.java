@@ -1,16 +1,23 @@
 package com.olp.dto;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
 public class AnnouncementRequest {
 
+    @NotBlank(message = "Announcement title is required")
+    @Size(max = 255, message = "Title must not exceed 255 characters")
     private String title;
-    private String body;
+
+    @NotBlank(message = "Announcement content is required")
+    private String content;
 
     public AnnouncementRequest() {
     }
 
-    public AnnouncementRequest(String title, String body) {
+    public AnnouncementRequest(String title, String content) {
         this.title = title;
-        this.body = body;
+        this.content = content;
     }
 
     public String getTitle() {
@@ -21,12 +28,12 @@ public class AnnouncementRequest {
         this.title = title;
     }
 
-    public String getBody() {
-        return body;
+    public String getContent() {
+        return content;
     }
 
-    public void setBody(String body) {
-        this.body = body;
+    public void setContent(String content) {
+        this.content = content;
     }
 }
 

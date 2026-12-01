@@ -1,6 +1,7 @@
 package com.olp.dto;
 
 import com.olp.entity.CourseDiscussionReply;
+import com.olp.entity.DiscussionReply;
 
 import java.time.LocalDateTime;
 
@@ -8,10 +9,13 @@ public class DiscussionReplyResponse {
 
     private Integer id;
     private Integer discussionId;
+    private Integer userId;
     private Integer authorId;
     private String authorName;
     private String authorRole;
     private String content;
+    private Boolean isInstructorReply;
+    private Boolean isAcceptedAnswer;
     private boolean officialAnswer;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -20,6 +24,7 @@ public class DiscussionReplyResponse {
     }
 
     public static DiscussionReplyResponse fromEntity(CourseDiscussionReply reply) {
+        if (reply == null) return null;
         DiscussionReplyResponse response = new DiscussionReplyResponse();
         response.setId(reply.getId());
         if (reply.getDiscussion() != null) {
@@ -27,14 +32,39 @@ public class DiscussionReplyResponse {
         }
         if (reply.getAuthor() != null) {
             response.setAuthorId(reply.getAuthor().getId());
+            response.setUserId(reply.getAuthor().getId());
             response.setAuthorName(reply.getAuthor().getName());
         }
         response.setAuthorRole(reply.getAuthorRole());
         response.setContent(reply.getContent());
         response.setOfficialAnswer(reply.isOfficialAnswer());
+        response.setIsInstructorReply("instructor".equalsIgnoreCase(reply.getAuthorRole()) || "admin".equalsIgnoreCase(reply.getAuthorRole()));
+        response.setIsAcceptedAnswer(reply.isOfficialAnswer());
         response.setCreatedAt(reply.getCreatedAt());
         response.setUpdatedAt(reply.getUpdatedAt());
         return response;
+    }
+
+    public static DiscussionReplyResponse fromEntity(DiscussionReply entity) {
+        if (entity == null) return null;
+        DiscussionReplyResponse dto = new DiscussionReplyResponse();
+        dto.setId(entity.getId());
+        if (entity.getDiscussion() != null) {
+            dto.setDiscussionId(entity.getDiscussion().getId());
+        }
+        if (entity.getUser() != null) {
+            dto.setUserId(entity.getUser().getId());
+            dto.setAuthorId(entity.getUser().getId());
+            dto.setAuthorName(entity.getUser().getName());
+            dto.setAuthorRole(entity.getUser().getRole() != null ? entity.getUser().getRole() : "STUDENT");
+        }
+        dto.setContent(entity.getContent());
+        dto.setIsInstructorReply(entity.getIsInstructorReply());
+        dto.setIsAcceptedAnswer(entity.getIsAcceptedAnswer());
+        dto.setOfficialAnswer(Boolean.TRUE.equals(entity.getIsAcceptedAnswer()) || Boolean.TRUE.equals(entity.getIsInstructorReply()));
+        dto.setCreatedAt(entity.getCreatedAt());
+        dto.setUpdatedAt(entity.getUpdatedAt());
+        return dto;
     }
 
     public Integer getId() {
@@ -51,6 +81,14 @@ public class DiscussionReplyResponse {
 
     public void setDiscussionId(Integer discussionId) {
         this.discussionId = discussionId;
+    }
+
+    public Integer getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Integer userId) {
+        this.userId = userId;
     }
 
     public Integer getAuthorId() {
@@ -85,6 +123,22 @@ public class DiscussionReplyResponse {
         this.content = content;
     }
 
+    public Boolean getIsInstructorReply() {
+        return isInstructorReply;
+    }
+
+    public void setIsInstructorReply(Boolean isInstructorReply) {
+        this.isInstructorReply = isInstructorReply;
+    }
+
+    public Boolean getIsAcceptedAnswer() {
+        return isAcceptedAnswer;
+    }
+
+    public void setIsAcceptedAnswer(Boolean isAcceptedAnswer) {
+        this.isAcceptedAnswer = isAcceptedAnswer;
+    }
+
     public boolean isOfficialAnswer() {
         return officialAnswer;
     }
@@ -109,4 +163,3 @@ public class DiscussionReplyResponse {
         this.updatedAt = updatedAt;
     }
 }
-

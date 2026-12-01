@@ -14,6 +14,10 @@ public class DiscussionReplyRequest {
     public DiscussionReplyRequest() {
     }
 
+    public DiscussionReplyRequest(String content) {
+        this.content = content;
+    }
+
     public DiscussionReplyRequest(String content, Boolean markAsAnswered, Boolean officialAnswer) {
         this.content = content;
         this.markAsAnswered = markAsAnswered;
@@ -44,4 +48,3 @@ public class DiscussionReplyRequest {
         this.officialAnswer = officialAnswer;
     }
 }
-

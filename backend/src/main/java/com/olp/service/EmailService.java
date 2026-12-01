@@ -33,8 +33,23 @@ public class EmailService {
     @Value("${spring.mail.username:}")
     private String senderEmail;
 
+    @Value("${app.mail.fail-on-unconfigured:false}")
+    private boolean failOnUnconfigured = false;
+
     public EmailService(JavaMailSender mailSender) {
         this.mailSender = mailSender;
+    }
+
+    public boolean isSmtpConfigured() {
+        return senderEmail != null && !senderEmail.isBlank();
+    }
+
+    public void setSenderEmail(String senderEmail) {
+        this.senderEmail = senderEmail;
+    }
+
+    public void setFailOnUnconfigured(boolean failOnUnconfigured) {
+        this.failOnUnconfigured = failOnUnconfigured;
     }
 
     /**
@@ -62,8 +77,12 @@ public class EmailService {
     }
 
     public void sendOtpEmail(String toEmail, String name, String otpCode, String purpose, int expiryMinutes) {
-        if (senderEmail == null || senderEmail.isBlank()) {
+        if (!isSmtpConfigured()) {
             log.warn("[EmailService] No SMTP username configured in application.properties. Email not dispatched to SMTP network.");
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException(
+                        "Email delivery service is currently not configured. Please contact system administrator.", false);
+            }
             return;
         }
 
@@ -962,6 +981,85 @@ public class EmailService {
         }
     }
 
+    /**
+     * Step 5 / FR-I70: Sends a general platform notification email (announcements, replies, deadlines, etc.).
+     * Never throws exceptions so in-app notification persistence is never blocked by SMTP issues.
+     */
+    public void sendNotificationEmail(
+            String toEmail,
+            String recipientName,
+            String type,
+            String title,
+            String messageText,
+            String link) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        String displayName = (recipientName != null && !recipientName.isBlank()) ? recipientName.trim() : toEmail;
+        String safeType = (type != null && !type.isBlank()) ? type.trim().toUpperCase() : "NOTIFICATION";
+        String safeTitle = (title != null && !title.isBlank()) ? title.trim() : "New Platform Notification";
+        String safeMessage = (messageText != null) ? messageText.trim() : "";
+
+        log.info("[EmailService] Notification email queued for {} [{}] - {}", toEmail, safeType, safeTitle);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Focotech [" + safeType + "]: " + safeTitle);
+
+            String linkBlock = (link != null && !link.isBlank())
+                    ? "<div style=\"margin-top: 20px;\"><a href=\"" + escapeHtml(link.trim())
+                            + "\" style=\"background-color: #ff5a36; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 13px; display: inline-block;\">View in Portal</a></div>"
+                    : "";
+
+            String html = """
+                    <!DOCTYPE html>
+                    <html lang="en">
+                    <head><meta charset="UTF-8"><title>%s</title></head>
+                    <body style="margin: 0; padding: 0; background-color: #f7f4f1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="background-color: #f7f4f1; padding: 36px 16px;">
+                        <tr>
+                          <td align="center">
+                            <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="max-width: 520px; background-color: #ffffff; border-radius: 12px; border: 1px solid #e8e2dc; padding: 32px;">
+                              <tr>
+                                <td>
+                                  <div style="font-size: 11px; font-weight: 700; color: #ff5a36; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px;">%s</div>
+                                  <h2 style="color: #1e1b19; margin: 0 0 12px 0; font-size: 20px;">%s</h2>
+                                  <p style="color: #5a524c; font-size: 14px; margin: 0 0 12px 0;">Hello %s,</p>
+                                  <p style="color: #443e3a; font-size: 14px; line-height: 22px; white-space: pre-wrap;">%s</p>
+                                  %s
+                                  <p style="color: #8a817a; font-size: 12px; margin-top: 28px; border-top: 1px solid #eee7e2; padding-top: 14px;">Focotech Notification Centre</p>
+                                </td>
+                              </tr>
+                            </table>
+                          </td>
+                        </tr>
+                      </table>
+                    </body>
+                    </html>
+                    """.formatted(
+                    escapeHtml(safeTitle),
+                    escapeHtml(safeType),
+                    escapeHtml(safeTitle),
+                    escapeHtml(displayName),
+                    escapeHtml(safeMessage),
+                    linkBlock);
+
+            helper.setText(html, true);
+            mailSender.send(mimeMessage);
+            log.info("[EmailService] Notification email sent to: {}", toEmail);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send notification email via SMTP ({}), continuing.", e.getMessage());
+        }
+    }
+
     private String buildCourseAssociationDecisionHtml(
             String displayName,
             String courseTitle,
@@ -1008,6 +1106,134 @@ public class EmailService {
      * Sends an email notification to an instructor when their course review decision is made
      * (approved, rejected, or changes requested) by an administrator (FR-I71).
      */
+    /**
+     * Sends an email notification to an instructor when their registration is approved or rejected (FR-A03).
+     */
+    /**
+     * Sends an account creation invite email with the initial password (FR-A02, ADM-021).
+     */
+    public void sendAccountCreatedEmail(String toEmail, String name, String role, String initialPassword) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        String displayName = (name != null && !name.isBlank()) ? name.trim() : toEmail;
+        String safeRole = (role != null && !role.isBlank()) ? role.trim().toLowerCase() : "user";
+
+        log.info("[EmailService] Dispatched Account Created Email to {} (role={})", toEmail, safeRole);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Your Focotech " + safeRole + " account has been created");
+
+            String html = "<div style=\"font-family: Arial, sans-serif; color: #333;\">"
+                    + "<h2>Welcome to Focotech</h2>"
+                    + "<p>Hello " + escapeHtml(displayName) + ",</p>"
+                    + "<p>An administrator has created a <strong>" + escapeHtml(safeRole) + "</strong> account for you.</p>"
+                    + "<p><strong>Temporary Password:</strong> <code>" + escapeHtml(initialPassword) + "</code></p>"
+                    + "<p>Please sign in and change your password right away.</p>"
+                    + "<p>Best regards,<br/>The Focotech Team</p>"
+                    + "</div>";
+            helper.setText(html, true);
+
+            mailSender.send(message);
+            log.info("[EmailService] Account created email sent to: {}", toEmail);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send account created email via SMTP ({}), continuing.", e.getMessage());
+        }
+    }
+     /**
+     * Notifies an instructor when they are assigned, reassigned, or removed from a course (FR-A10, ADM-025).
+     */
+    public void sendCourseInstructorChangeEmail(
+            String toEmail,
+            String instructorName,
+            String courseTitle,
+            String action,
+            String details) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        String displayName = (instructorName != null && !instructorName.isBlank()) ? instructorName.trim() : toEmail;
+        String safeCourseTitle = (courseTitle != null && !courseTitle.isBlank()) ? courseTitle.trim() : "Course";
+        String safeAction = (action != null && !action.isBlank()) ? action.trim().toUpperCase() : "UPDATED";
+
+        log.info("[EmailService] Dispatched Course Instructor {} Notification to {} for Course '{}'",
+                safeAction, toEmail, safeCourseTitle);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Course Instructor Update: " + safeCourseTitle + " (" + safeAction + ")");
+
+            String html = "<div style=\"font-family: Arial, sans-serif; color: #333;\">"
+                    + "<h2>Course Instructor Assignment Update</h2>"
+                    + "<p>Hello " + escapeHtml(displayName) + ",</p>"
+                    + "<p><strong>Course:</strong> " + escapeHtml(safeCourseTitle) + "</p>"
+                    + "<p>" + escapeHtml(details != null ? details : "Your instructor assignment has been updated.") + "</p>"
+                    + "<p>Best regards,<br/>The Focotech Team</p>"
+                    + "</div>";
+            helper.setText(html, true);
+
+            mailSender.send(message);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send course instructor change email to {} ({}), continuing.",
+                    toEmail, e.getMessage());
+        }
+    }
+    public void sendInstructorApprovalEmail(String toEmail, String instructorName, boolean approved) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        String displayName = (instructorName != null && !instructorName.isBlank()) ? instructorName.trim() : toEmail;
+        String decisionLabel = approved ? "Approved" : "Rejected";
+
+        log.info("[EmailService] Dispatched Instructor Application {} Notification to {}", decisionLabel, toEmail);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Instructor Application " + decisionLabel + " — Focotech");
+
+            String statusText = approved
+                    ? "Congratulations! Your instructor application has been approved. You can now sign in and start creating courses."
+                    : "Thank you for applying to teach on Focotech. Unfortunately, your instructor application was not approved at this time.";
+            String html = "<div style=\"font-family: Arial, sans-serif; color: #333;\">"
+                    + "<h2>Instructor Application " + decisionLabel + "</h2>"
+                    + "<p>Hello " + escapeHtml(displayName) + ",</p>"
+                    + "<p>" + statusText + "</p>"
+                    + "<p>Best regards,<br/>The Focotech Team</p>"
+                    + "</div>";
+            helper.setText(html, true);
+
+            mailSender.send(message);
+            log.info("[EmailService] Instructor {} email sent to: {}", decisionLabel.toLowerCase(), toEmail);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send instructor {} email via SMTP ({}), continuing.",
+                    decisionLabel.toLowerCase(), e.getMessage());
+        }
+    }
     public void sendCourseReviewDecisionEmail(
             String toEmail,
             String instructorName,
@@ -1127,8 +1353,12 @@ public class EmailService {
      * Sends a password reset link to the user's real email address.
      */
     public void sendPasswordResetLinkEmail(String toEmail, String name, String resetLink, int expiryMinutes) {
-        if (senderEmail == null || senderEmail.isBlank()) {
+        if (!isSmtpConfigured()) {
             log.warn("[EmailService] No SMTP username configured. Dispatching reset link to log stream: {}", resetLink);
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException(
+                        "Email delivery service is currently not configured. Please contact system administrator.", false);
+            }
             return;
         }
 
@@ -1145,8 +1375,14 @@ public class EmailService {
 
             mailSender.send(message);
             log.info("[EmailService] Successfully sent password reset link email to: {}", toEmail);
+        } catch (org.springframework.mail.MailSendException e) {
+            log.error("[EmailService] SMTP delivery rejection for {}: {}", toEmail, e.getMessage());
+            throw new com.olp.exception.MailDeliveryException("Email delivery failed: mail server rejected the recipient address.", e);
         } catch (Exception e) {
             log.warn("[EmailService] Failed to dispatch email via SMTP (will continue with link logged): {}", e.getMessage());
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException("Email delivery failed: " + e.getMessage(), e);
+            }
         }
     }
 
@@ -1491,67 +1727,5 @@ public class EmailService {
                 method,
                 renewalDate
         );
-    }
-
-    /**
-     * Step 5 / FR-I70: Sends a general notification email for in-app NotificationService events.
-     */
-    public void sendNotificationEmail(
-            String toEmail,
-            String name,
-            String notificationType,
-            String title,
-            String bodyMessage,
-            String actionLink) {
-        if (toEmail == null || toEmail.isBlank()) {
-            return;
-        }
-        String displayName = (name != null && !name.isBlank()) ? name.trim() : toEmail;
-        String safeTitle = (title != null && !title.isBlank()) ? title.trim() : "New Platform Notification";
-        String safeMessage = (bodyMessage != null && !bodyMessage.isBlank()) ? bodyMessage.trim() : "";
-
-        log.info("[EmailService] Notification email queued for {} [{}]: {}", toEmail, notificationType, safeTitle);
-
-        if (senderEmail == null || senderEmail.isBlank()) {
-            return;
-        }
-
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            helper.setFrom(senderEmail, "Focotech");
-            helper.setTo(toEmail);
-            helper.setSubject(safeTitle + " — Focotech");
-
-            String linkBlock = (actionLink != null && !actionLink.isBlank())
-                    ? "<p style=\"margin: 16px 0 0 0; font-size: 13px; color: #0284c7;\">Reference: " + actionLink + "</p>"
-                    : "";
-
-            String html = """
-                    <!DOCTYPE html>
-                    <html lang="en">
-                    <head><meta charset="UTF-8"><title>%s</title></head>
-                    <body style="margin: 0; padding: 24px; background-color: #f7f4f1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-                      <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e8e2dc; padding: 28px;">
-                        <div style="font-size: 20px; font-weight: 800; color: #1e1b19; margin-bottom: 16px;">
-                          FOCO<span style="color: #ff5a36;">TECH</span>
-                        </div>
-                        <h2 style="margin: 0 0 12px 0; font-size: 18px; color: #1e1b19;">%s</h2>
-                        <p style="margin: 0 0 12px 0; font-size: 14px; color: #443e3a;">Hello <strong>%s</strong>,</p>
-                        <div style="background: #fbf8f5; border-left: 4px solid #0284c7; padding: 14px 16px; border-radius: 6px; font-size: 14px; line-height: 22px; color: #1e1b19;">
-                          %s
-                        </div>
-                        %s
-                      </div>
-                    </body>
-                    </html>
-                    """.formatted(safeTitle, safeTitle, displayName, safeMessage, linkBlock);
-
-            helper.setText(html, true);
-            mailSender.send(message);
-        } catch (Exception e) {
-            log.warn("[EmailService] Notification email delivery skipped ({}): {}", toEmail, e.getMessage());
-        }
     }
 }

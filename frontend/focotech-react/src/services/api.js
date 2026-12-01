@@ -126,6 +126,15 @@ export const courseAPI = {
   removeBookmark: (courseId) => api.delete(`/courses/${courseId}/bookmark`),
 };
 
+// ─── Notification Centre API (Step 5 / FR-I70) ──────────────────────────────
+export const notificationAPI = {
+  getAll: (unreadOnly = false) =>
+    api.get('/notifications', { params: { unreadOnly } }),
+  getUnreadCount: () => api.get('/notifications/unread-count'),
+  markAsRead: (id) => api.patch(`/notifications/${id}/read`),
+  markAllAsRead: () => api.patch('/notifications/read-all'),
+};
+
 // ─── Instructor API ─────────────────────────────────────────────────────────
 export const instructorAPI = {
   getCourses: () => api.get('/instructor/courses'),
@@ -147,6 +156,19 @@ export const instructorAPI = {
   getEarnings: () => api.get('/payments/instructor/earnings'),
   withdrawEarnings: (bank) => api.post('/payments/instructor/payouts/withdraw-all', bank),
   getPayoutHistory: () => api.get('/payments/instructor/payouts/history'),
+  getNotifications: (unreadOnly = false) =>
+    api.get('/instructor/notifications', { params: { unreadOnly } }),
+  getUnreadNotificationCount: () => api.get('/instructor/notifications/unread-count'),
+  markNotificationRead: (id) => api.patch(`/instructor/notifications/${id}/read`),
+  markAllNotificationsRead: () => api.patch('/instructor/notifications/read-all'),
+  getCourseAnnouncements: (courseId) =>
+    api.get(`/instructor/courses/${courseId}/announcements`),
+  createCourseAnnouncement: (courseId, data) =>
+    api.post(`/instructor/courses/${courseId}/announcements`, data),
+  updateCourseAnnouncement: (courseId, announcementId, data) =>
+    api.put(`/instructor/courses/${courseId}/announcements/${announcementId}`, data),
+  deleteCourseAnnouncement: (courseId, announcementId) =>
+    api.delete(`/instructor/courses/${courseId}/announcements/${announcementId}`),
 };
 
 // ─── Admin API ──────────────────────────────────────────────────────────────
@@ -179,6 +201,7 @@ export const adminAPI = {
   getRefundQueue: (params, signal) => api.get('/payments/refunds/exceptions/queue', { params, signal }),
   decideRefundException: (id, decision, reason, approvedAmount = null) => api.post(`/payments/refunds/exceptions/${id}/decision`, {decision, reason, approvedAmount}),
   getReconciliation: () => api.get('/payments/reconciliation/report'),
+  getAuditLogs: (params) => api.get('/admin/audit-logs', { params }),
 };
 
 // ─── Payment Gateway API (QR Code Flow) ────────────────────────────────────
@@ -224,3 +247,23 @@ export const subscriptionAPI = {
   getQuote: (id) => api.get(`/payments/subscriptions/${id}/quote`),
   approveRenewal: (id, data) => api.post(`/payments/subscriptions/${id}/approve`, data),
 };
+
+export const aiLectureSynthesisAPI = {
+  uploadNotesDocument: (lessonId, formData) =>
+    api.post(`/instructor/lessons/${lessonId}/notes-documents`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  getNotesDocuments: (lessonId) =>
+    api.get(`/instructor/lessons/${lessonId}/notes-documents`),
+  triggerSynthesis: (lessonId, data = {}) =>
+    api.post(`/instructor/lessons/${lessonId}/ai-synthesis`, data),
+  getLatestSynthesis: (lessonId) =>
+    api.get(`/instructor/lessons/${lessonId}/ai-synthesis`),
+  updateDraft: (synthesisId, data) =>
+    api.put(`/instructor/ai-syntheses/${synthesisId}`, data),
+  publishSynthesis: (synthesisId, data = {}) =>
+    api.post(`/instructor/ai-syntheses/${synthesisId}/publish`, data),
+  getStudentStudyGuide: (lessonId) =>
+    api.get(`/student/lessons/${lessonId}/study-guide`),
+};
+

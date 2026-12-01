@@ -1,19 +1,14 @@
 package com.olp.entity;
 
+import jakarta.persistence.*;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
 import java.time.LocalDateTime;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-import jakarta.persistence.Table;
-
+/**
+ * Entity representing an instructor/course announcement visible to enrolled students (FR-S62).
+ */
 @Entity
 @Table(name = "course_announcements")
 public class CourseAnnouncement {
@@ -30,27 +25,50 @@ public class CourseAnnouncement {
     @JoinColumn(name = "instructor_id", nullable = false)
     private User instructor;
 
-    @Column(nullable = false, length = 255)
+    @NotBlank(message = "Announcement title is required")
+    @Size(max = 255)
+    @Column(name = "title", nullable = false, length = 255)
     private String title;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
-    private String body;
+    @NotBlank(message = "Announcement content is required")
+    @Column(name = "content", nullable = false, columnDefinition = "TEXT")
+    private String content;
+
+    @Column(name = "is_pinned", nullable = false)
+    private Boolean isPinned = false;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    @Column(name = "updated_at")
+    @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    public CourseAnnouncement() {
+    public CourseAnnouncement() {}
+
+    public CourseAnnouncement(Course course, User instructor, String title, String content) {
+        this(course, instructor, title, content, false);
+    }
+
+    public CourseAnnouncement(Course course, User instructor, String title, String content, Boolean isPinned) {
+        this.course = course;
+        this.instructor = instructor;
+        this.title = title;
+        this.content = content;
+        this.isPinned = isPinned != null ? isPinned : false;
     }
 
     @PrePersist
     protected void onCreate() {
+        LocalDateTime now = LocalDateTime.now();
         if (this.createdAt == null) {
-            this.createdAt = LocalDateTime.now();
+            this.createdAt = now;
         }
-        this.updatedAt = LocalDateTime.now();
+        if (this.updatedAt == null) {
+            this.updatedAt = now;
+        }
+        if (this.isPinned == null) {
+            this.isPinned = false;
+        }
     }
 
     @PreUpdate
@@ -90,12 +108,20 @@ public class CourseAnnouncement {
         this.title = title;
     }
 
-    public String getBody() {
-        return body;
+    public String getContent() {
+        return content;
     }
 
-    public void setBody(String body) {
-        this.body = body;
+    public void setContent(String content) {
+        this.content = content;
+    }
+
+    public Boolean getIsPinned() {
+        return isPinned;
+    }
+
+    public void setIsPinned(Boolean isPinned) {
+        this.isPinned = isPinned;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -114,4 +140,3 @@ public class CourseAnnouncement {
         this.updatedAt = updatedAt;
     }
 }
-

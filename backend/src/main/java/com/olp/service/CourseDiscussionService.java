@@ -1,5 +1,7 @@
 package com.olp.service;
 
+import com.olp.dto.CourseDiscussionRequest;
+import com.olp.dto.CourseDiscussionResponse;
 import com.olp.dto.DiscussionQuestionRequest;
 import com.olp.dto.DiscussionReplyRequest;
 import com.olp.dto.DiscussionReplyResponse;
@@ -8,16 +10,21 @@ import com.olp.dto.NotificationPayload;
 import com.olp.entity.Course;
 import com.olp.entity.CourseDiscussion;
 import com.olp.entity.CourseDiscussionReply;
+import com.olp.entity.CourseStatus;
+import com.olp.entity.DiscussionReply;
 import com.olp.entity.Lecture;
 import com.olp.entity.User;
+import com.olp.exception.InvalidCredentialsException;
 import com.olp.exception.ResourceNotFoundException;
 import com.olp.repository.CourseDiscussionReplyRepository;
 import com.olp.repository.CourseDiscussionRepository;
 import com.olp.repository.CourseInstructorRepository;
 import com.olp.repository.CourseRepository;
+import com.olp.repository.DiscussionReplyRepository;
 import com.olp.repository.EnrollmentRepository;
 import com.olp.repository.LectureRepository;
 import com.olp.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,8 +38,9 @@ import java.util.stream.Collectors;
 
 /**
  * Step 29 / FR-I40 & FR-S63/S64: Course Q&A Discussions Service.
- * Supports student question posting, instructor/student reply threads, unanswered filtering,
- * pinning, marking answered, and notifying students when an instructor replies.
+ * Supports student discussions, question posting, instructor/student reply threads,
+ * upvoting, unanswered filtering, pinning, marking answered, and notifying students
+ * when an instructor replies.
  */
 @Service
 public class CourseDiscussionService {
@@ -41,32 +49,194 @@ public class CourseDiscussionService {
     public static final String NOTIFICATION_TYPE_DISCUSSION_QUESTION = "DISCUSSION_QUESTION";
 
     private final CourseDiscussionRepository discussionRepository;
-    private final CourseDiscussionReplyRepository replyRepository;
+    private final DiscussionReplyRepository replyRepository;
+    private final CourseDiscussionReplyRepository courseDiscussionReplyRepository;
     private final CourseRepository courseRepository;
-    private final CourseInstructorRepository courseInstructorRepository;
     private final EnrollmentRepository enrollmentRepository;
     private final LectureRepository lectureRepository;
+    private final CourseInstructorRepository courseInstructorRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
 
+    @Autowired(required = false)
+    private StudentNotificationService studentNotificationService;
+
     public CourseDiscussionService(
             CourseDiscussionRepository discussionRepository,
-            CourseDiscussionReplyRepository replyRepository,
+            DiscussionReplyRepository replyRepository,
+            CourseDiscussionReplyRepository courseDiscussionReplyRepository,
             CourseRepository courseRepository,
-            CourseInstructorRepository courseInstructorRepository,
             EnrollmentRepository enrollmentRepository,
             LectureRepository lectureRepository,
+            CourseInstructorRepository courseInstructorRepository,
             UserRepository userRepository,
             NotificationService notificationService) {
         this.discussionRepository = discussionRepository;
         this.replyRepository = replyRepository;
+        this.courseDiscussionReplyRepository = courseDiscussionReplyRepository;
         this.courseRepository = courseRepository;
-        this.courseInstructorRepository = courseInstructorRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.lectureRepository = lectureRepository;
+        this.courseInstructorRepository = courseInstructorRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
     }
+
+    public void setStudentNotificationService(StudentNotificationService studentNotificationService) {
+        this.studentNotificationService = studentNotificationService;
+    }
+
+    // =========================================================================
+    // FR-S63 / FR-S64: Student Discussion API Methods
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public List<CourseDiscussionResponse> getDiscussions(User user, Integer courseId, String category) {
+        if (user == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
+        }
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseId));
+
+        if ("student".equalsIgnoreCase(user.getRole())) {
+            boolean enrolled = enrollmentRepository.existsByStudentIdAndCourseId(user.getId(), courseId);
+            if (!enrolled && course.getStatus() != CourseStatus.PUBLISHED) {
+                throw new AccessDeniedException("You must be enrolled in this course to view discussions");
+            }
+        }
+
+        List<CourseDiscussion> discussions;
+        if (category != null && !category.trim().isEmpty() && !"ALL".equalsIgnoreCase(category)) {
+            discussions = discussionRepository.findByCourseIdAndCategory(courseId, category.toUpperCase().trim());
+        } else {
+            discussions = discussionRepository.findByCourseIdOrderByCreatedAtDesc(courseId);
+        }
+
+        return discussions.stream().map(d -> {
+            int replyCount = replyRepository.countByDiscussionId(d.getId());
+            return CourseDiscussionResponse.fromEntity(d, replyCount);
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getDiscussionDetails(User user, Integer discussionId) {
+        if (user == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
+        }
+        CourseDiscussion discussion = discussionRepository.findById(discussionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Discussion thread not found: " + discussionId));
+
+        List<DiscussionReply> replies = replyRepository.findByDiscussionIdOrderByCreatedAtAsc(discussionId);
+        List<DiscussionReplyResponse> replyDtos = replies.stream()
+                .map(DiscussionReplyResponse::fromEntity)
+                .collect(Collectors.toList());
+
+        CourseDiscussionResponse headerDto = CourseDiscussionResponse.fromEntity(discussion, replies.size());
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("discussion", headerDto);
+        result.put("replies", replyDtos);
+        return result;
+    }
+
+    @Transactional
+    public CourseDiscussionResponse createDiscussion(User student, Integer courseId, CourseDiscussionRequest request) {
+        if (student == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
+        }
+        if (request == null || request.getTitle() == null || request.getTitle().trim().isEmpty()) {
+            throw new IllegalArgumentException("Title cannot be blank");
+        }
+        if (request.getContent() == null || request.getContent().trim().isEmpty()) {
+            throw new IllegalArgumentException("Content cannot be blank");
+        }
+
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseId));
+
+        if ("student".equalsIgnoreCase(student.getRole())) {
+            boolean enrolled = enrollmentRepository.existsByStudentIdAndCourseId(student.getId(), courseId);
+            if (!enrolled) {
+                throw new AccessDeniedException("You must be enrolled in this course to start a discussion or ask a question");
+            }
+        }
+
+        Lecture lecture = null;
+        if (request.getLectureId() != null) {
+            lecture = lectureRepository.findById(request.getLectureId()).orElse(null);
+        }
+
+        CourseDiscussion discussion = new CourseDiscussion(
+                course, student, request.getTitle().trim(), request.getContent().trim(),
+                request.getCategory(), lecture
+        );
+        CourseDiscussion saved = discussionRepository.save(discussion);
+        return CourseDiscussionResponse.fromEntity(saved, 0);
+    }
+
+    @Transactional
+    public DiscussionReplyResponse replyToDiscussion(User user, Integer discussionId, DiscussionReplyRequest request) {
+        if (user == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
+        }
+        if (request == null || request.getContent() == null || request.getContent().trim().isEmpty()) {
+            throw new IllegalArgumentException("Reply content cannot be blank");
+        }
+
+        CourseDiscussion discussion = discussionRepository.findById(discussionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Discussion thread not found: " + discussionId));
+
+        Course course = discussion.getCourse();
+        boolean isInstructor = "instructor".equalsIgnoreCase(user.getRole()) ||
+                (courseInstructorRepository != null && courseInstructorRepository.existsByCourseIdAndInstructorId(course.getId(), user.getId())) ||
+                (course.getInstructor() != null && user.getId().equals(course.getInstructor().getId()));
+
+        if ("student".equalsIgnoreCase(user.getRole())) {
+            boolean enrolled = enrollmentRepository.existsByStudentIdAndCourseId(user.getId(), course.getId());
+            if (!enrolled) {
+                throw new AccessDeniedException("You must be enrolled in this course to reply in discussions");
+            }
+        }
+
+        DiscussionReply reply = new DiscussionReply(
+                discussion, user, request.getContent().trim(), isInstructor, false
+        );
+        DiscussionReply saved = replyRepository.save(reply);
+
+        if (isInstructor) {
+            discussion.setIsAnswered(true);
+            discussionRepository.save(discussion);
+
+            // Notify the student who asked the question (FR-S64, FR-S65)
+            if (studentNotificationService != null && !user.getId().equals(discussion.getStudent().getId())) {
+                studentNotificationService.createNotification(
+                        discussion.getStudent(), course, "DISCUSSION_REPLY",
+                        "Instructor replied to your question: " + discussion.getTitle(),
+                        saved.getContent(), discussion.getId(), "/courses/" + course.getId() + "/discussions/" + discussion.getId()
+                );
+            }
+        }
+
+        return DiscussionReplyResponse.fromEntity(saved);
+    }
+
+    @Transactional
+    public CourseDiscussionResponse upvoteDiscussion(User user, Integer discussionId) {
+        if (user == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
+        }
+        CourseDiscussion discussion = discussionRepository.findById(discussionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Discussion thread not found: " + discussionId));
+
+        discussion.setUpvotes((discussion.getUpvotes() != null ? discussion.getUpvotes() : 0) + 1);
+        CourseDiscussion saved = discussionRepository.save(discussion);
+        int replyCount = replyRepository.countByDiscussionId(discussionId);
+        return CourseDiscussionResponse.fromEntity(saved, replyCount);
+    }
+
+    // =========================================================================
+    // Step 29 / FR-I40: Instructor & Course Q&A Discussion Thread Methods
+    // =========================================================================
 
     /**
      * FR-I40: List student questions for a course (all or unanswered only) for the instructor.
@@ -147,7 +317,8 @@ public class CourseDiscussionService {
         );
         CourseDiscussion saved = discussionRepository.save(discussion);
 
-        if (course.getInstructor() != null && !course.getInstructor().getId().equals(author.getId())) {
+        if (notificationService != null && course.getInstructor() != null
+                && !course.getInstructor().getId().equals(author.getId())) {
             NotificationPayload payload = new NotificationPayload(
                     "New Q&A Question in " + course.getTitle() + ": " + saved.getTitle(),
                     author.getName() + " asked: " + saved.getContent(),
@@ -189,7 +360,7 @@ public class CourseDiscussionService {
                 request.getContent().trim(),
                 official
         );
-        replyRepository.save(reply);
+        courseDiscussionReplyRepository.save(reply);
 
         boolean shouldMarkAnswered = request.getMarkAsAnswered() == null || request.getMarkAsAnswered();
         if (shouldMarkAnswered && !discussion.isAnswered()) {
@@ -198,7 +369,8 @@ public class CourseDiscussionService {
         }
 
         User questionAuthor = discussion.getAuthor();
-        if (questionAuthor != null && questionAuthor.getId() != null && !questionAuthor.getId().equals(instructorId)) {
+        if (notificationService != null && questionAuthor != null && questionAuthor.getId() != null
+                && !questionAuthor.getId().equals(instructorId)) {
             NotificationPayload payload = new NotificationPayload(
                     "Instructor Replied to Your Question in " + course.getTitle(),
                     instructor.getName() + " replied to \"" + discussion.getTitle() + "\": " + reply.getContent(),
@@ -211,7 +383,7 @@ public class CourseDiscussionService {
             notificationService.notify(questionAuthor, NOTIFICATION_TYPE_DISCUSSION_REPLY, payload);
         }
 
-        List<DiscussionReplyResponse> replies = replyRepository.findByDiscussionIdOrdered(discussionId)
+        List<DiscussionReplyResponse> replies = courseDiscussionReplyRepository.findByDiscussionIdOrdered(discussionId)
                 .stream()
                 .map(DiscussionReplyResponse::fromEntity)
                 .collect(Collectors.toList());
@@ -255,9 +427,9 @@ public class CourseDiscussionService {
                 request.getContent().trim(),
                 false
         );
-        replyRepository.save(reply);
+        courseDiscussionReplyRepository.save(reply);
 
-        List<DiscussionReplyResponse> replies = replyRepository.findByDiscussionIdOrdered(discussionId)
+        List<DiscussionReplyResponse> replies = courseDiscussionReplyRepository.findByDiscussionIdOrdered(discussionId)
                 .stream()
                 .map(DiscussionReplyResponse::fromEntity)
                 .collect(Collectors.toList());
@@ -281,7 +453,7 @@ public class CourseDiscussionService {
         discussion.setAnswered(nextAnswered);
         CourseDiscussion saved = discussionRepository.save(discussion);
 
-        List<DiscussionReplyResponse> replies = replyRepository.findByDiscussionIdOrdered(discussionId)
+        List<DiscussionReplyResponse> replies = courseDiscussionReplyRepository.findByDiscussionIdOrdered(discussionId)
                 .stream()
                 .map(DiscussionReplyResponse::fromEntity)
                 .collect(Collectors.toList());
@@ -305,7 +477,7 @@ public class CourseDiscussionService {
         discussion.setPinned(nextPinned);
         CourseDiscussion saved = discussionRepository.save(discussion);
 
-        List<DiscussionReplyResponse> replies = replyRepository.findByDiscussionIdOrdered(discussionId)
+        List<DiscussionReplyResponse> replies = courseDiscussionReplyRepository.findByDiscussionIdOrdered(discussionId)
                 .stream()
                 .map(DiscussionReplyResponse::fromEntity)
                 .collect(Collectors.toList());
@@ -328,7 +500,7 @@ public class CourseDiscussionService {
             return Collections.emptyList();
         }
         List<Integer> ids = discussions.stream().map(CourseDiscussion::getId).collect(Collectors.toList());
-        List<CourseDiscussionReply> allReplies = replyRepository.findByDiscussionIdsOrdered(ids);
+        List<CourseDiscussionReply> allReplies = courseDiscussionReplyRepository.findByDiscussionIdsOrdered(ids);
 
         Map<Integer, List<DiscussionReplyResponse>> repliesByDiscussion = new HashMap<>();
         for (CourseDiscussionReply reply : allReplies) {
@@ -369,4 +541,3 @@ public class CourseDiscussionService {
         return isOwner || isCoInstructor;
     }
 }
-

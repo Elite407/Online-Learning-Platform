@@ -30,21 +30,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
     private final TokenBlacklistService tokenBlacklistService;
+    private final UserSecurityIdentityCache userCache;
 
     @Autowired
     public JwtAuthenticationFilter(
             JwtUtil jwtUtil,
             UserRepository userRepository,
             ObjectMapper objectMapper,
-            TokenBlacklistService tokenBlacklistService) {
+            TokenBlacklistService tokenBlacklistService,
+            @Autowired(required = false) UserSecurityIdentityCache userCache) {
         this.jwtUtil = jwtUtil;
         this.userRepository = userRepository;
         this.objectMapper = objectMapper;
         this.tokenBlacklistService = tokenBlacklistService;
+        this.userCache = userCache != null ? userCache : new UserSecurityIdentityCache(userRepository);
+    }
+
+    public JwtAuthenticationFilter(
+            JwtUtil jwtUtil,
+            UserRepository userRepository,
+            ObjectMapper objectMapper,
+            TokenBlacklistService tokenBlacklistService) {
+        this(jwtUtil, userRepository, objectMapper, tokenBlacklistService, new UserSecurityIdentityCache(userRepository));
     }
 
     public JwtAuthenticationFilter(JwtUtil jwtUtil, UserRepository userRepository, ObjectMapper objectMapper) {
-        this(jwtUtil, userRepository, objectMapper, new TokenBlacklistService());
+        this(jwtUtil, userRepository, objectMapper, new TokenBlacklistService(), new UserSecurityIdentityCache(userRepository));
     }
 
     @Override
@@ -81,8 +92,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         // 3. Extract user info from the token
-        Integer userId = jwtUtil.getUserIdFromToken(token);
-        String role = jwtUtil.getRoleFromToken(token);
+        Integer userId;
+        String role;
+        try {
+            userId = jwtUtil.getUserIdFromToken(token);
+            role = jwtUtil.getRoleFromToken(token);
+        } catch (RuntimeException ex) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+        if (userId == null || role == null || role.isBlank()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         // 3b. Check if active sessions for this user were invalidated (e.g. after
         // password reset)
@@ -93,10 +115,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // 4. Load the full user from the database
-        // (ensures the user still exists and hasn't been deleted since the token was
-        // issued)
-        User user = userRepository.findById(userId).orElse(null);
+        // 4. Load the user identity (from short-TTL cache or database)
+        // (ensures the user still exists and hasn't been deleted or altered since the token was issued)
+        User user = (userCache != null)
+                ? userCache.getUserById(userId).orElse(null)
+                : userRepository.findById(userId).orElse(null);
         if (user == null) {
             filterChain.doFilter(request, response);
             return;

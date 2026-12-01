@@ -25,6 +25,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -153,11 +154,9 @@ class CourseCatalogServiceExtraTest {
         Course java = course(1, "Java Basics", "Learn Java", CourseStatus.PUBLISHED);
         Course python = course(2, "Python", null, CourseStatus.PUBLISHED);
         Course draft = course(3, "Draft course", "wip", CourseStatus.DRAFT);
-        when(courseRepository.findAll()).thenReturn(List.of(java, python, draft));
-        when(lectureRepository.countByCourseId(1)).thenReturn(12);
-        when(reviewRepository.findAverageRatingByCourseId(1)).thenReturn(4.26);
-        when(reviewRepository.findAverageRatingByCourseId(2)).thenReturn(null);
-        when(reviewRepository.findByCourseIdOrderByCreatedAtDesc(1)).thenReturn(List.of(review(), review()));
+        when(courseRepository.findPublishedCourses((String) null)).thenReturn(List.of(java, python));
+        when(lectureRepository.countLecturesByCourseIds(any())).thenReturn(List.<Object[]>of(new Object[]{1, 12}));
+        when(reviewRepository.findReviewStatsByCourseIds(any())).thenReturn(List.<Object[]>of(new Object[]{1, 2, 4.26}));
 
         List<PublicCourseResponse> result = service.getPublishedCourses(null, null);
 
@@ -187,11 +186,9 @@ class CourseCatalogServiceExtraTest {
     void testGetPublishedCourses_LoggedInUser_FlagsEnrolledAndBookmarkedPerCourse() {
         Course java = course(1, "Java Basics", "Learn Java", CourseStatus.PUBLISHED);
         Course python = course(2, "Python", "Learn Python", CourseStatus.PUBLISHED);
-        when(courseRepository.findAll()).thenReturn(List.of(java, python));
-        when(enrollmentRepository.existsByStudentIdAndCourseId(20, 1)).thenReturn(true);
-        when(enrollmentRepository.existsByStudentIdAndCourseId(20, 2)).thenReturn(false);
-        when(bookmarkRepository.existsByStudentIdAndCourseId(20, 1)).thenReturn(false);
-        when(bookmarkRepository.existsByStudentIdAndCourseId(20, 2)).thenReturn(true);
+        when(courseRepository.findPublishedCourses((String) null)).thenReturn(List.of(java, python));
+        when(enrollmentRepository.findEnrolledCourseIds(eq(20), any())).thenReturn(Set.of(1));
+        when(bookmarkRepository.findBookmarkedCourseIds(eq(20), any())).thenReturn(Set.of(2));
 
         List<PublicCourseResponse> result = service.getPublishedCourses(null, student);
 
