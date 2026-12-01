@@ -73,3 +73,7 @@ app.storage.s3.path-style-access=${S3_PATH_STYLE_ACCESS:false}
 
 
 
+
+# Shared OTP request throttling
+spring.data.redis.url=${AUTH_REDIS_URL:redis://localhost:6379}
+app.auth.trusted-proxy=${AUTH_TRUSTED_PROXY:}

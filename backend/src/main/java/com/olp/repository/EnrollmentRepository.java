@@ -65,4 +65,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer>
             @Param("courseId") Integer courseId,
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate);
+
+    @Query("SELECT e.course.instructor.id, COUNT(e) FROM Enrollment e " +
+           "WHERE e.course.instructor IS NOT NULL GROUP BY e.course.instructor.id")
+    List<Object[]> countEnrollmentsByInstructor();
 }

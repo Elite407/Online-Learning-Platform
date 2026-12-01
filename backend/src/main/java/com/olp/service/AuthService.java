@@ -26,6 +26,8 @@ import java.util.UUID;
 
 @Service
 public class AuthService {
+    @Autowired
+    private GoogleLoginIdentity googleIdentity;
 
     private static final Logger logger = LoggerFactory.getLogger(AuthService.class);
 
@@ -206,7 +208,7 @@ public class AuthService {
      * FR-I01: Email verification link validation.
      */
     public ApiResponse verifyEmail(String token) {
-        if (token == null || !jwtUtil.validateToken(token)) {
+        if (token == null || !jwtUtil.validateToken(token) || !"VERIFY_EMAIL".equals(jwtUtil.getPurposeFromToken(token))) {
             throw new InvalidCredentialsException("Invalid or expired verification token");
         }
 
@@ -237,26 +239,24 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse loginOrRegisterWithGoogle(GoogleAuthRequest request) {
-        String cleanEmail = request.getEmail().toLowerCase().trim();
-        String name = (request.getName() != null && !request.getName().isBlank())
-                ? request.getName().trim()
-                : cleanEmail.split("@")[0];
+        if (googleIdentity == null) throw new InvalidCredentialsException("Google sign-in is unavailable");
+        var identity = googleIdentity.verify(request);
+        String cleanEmail = identity.email();
+        String name = identity.name();
 
         Optional<User> existingUser = userRepository.findByEmail(cleanEmail);
         User user;
         if (existingUser.isPresent()) {
             user = existingUser.get();
-            // If user exists with pending status, activate it since Google verified their
-            // email
             if ("pending".equalsIgnoreCase(user.getAccountStatus())) {
-                user.setAccountStatus("active");
-                user = userRepository.save(user);
+                throw new AccountStatusException("Awaiting admin approval");
             } else if ("suspended".equalsIgnoreCase(user.getAccountStatus())) {
                 throw new com.olp.exception.AccountStatusException(
                         "Your account has been suspended. Please contact support");
             } else if ("rejected".equalsIgnoreCase(user.getAccountStatus())) {
                 throw new com.olp.exception.AccountStatusException("Your instructor application was rejected");
             }
+            if (!"active".equalsIgnoreCase(user.getAccountStatus())) throw new AccountStatusException("Account is inactive");
         } else {
             // Auto-provision a new student account verified by Google
             user = new User(

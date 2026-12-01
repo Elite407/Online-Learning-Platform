@@ -9,9 +9,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.io.IOException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Service providing AI-based learning assistance, content querying, video/material summaries,
@@ -487,5 +492,117 @@ public class StudentAiLearningService {
                 "What are the most common mistakes beginners make in " + contextTitle + "?",
                 "How is this topic tested on the course quizzes?"
         );
+    }
+
+    @Transactional
+    public RagAskResponse askAssistantWithPdf(
+            User student,
+            Integer courseId,
+            String question,
+            Integer lectureId,
+            Integer lessonId,
+            MultipartFile file) {
+
+        if (student == null) {
+            throw new InvalidCredentialsException("User is not authenticated");
+        }
+        if (courseId == null) {
+            throw new IllegalArgumentException("Course ID is required");
+        }
+        if (question == null || question.trim().isEmpty()) {
+            throw new IllegalArgumentException("Question cannot be blank");
+        }
+
+        Course course = courseRepository.findById(Objects.requireNonNull(courseId))
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseId));
+
+        if ("student".equalsIgnoreCase(student.getRole())) {
+            boolean isEnrolled = enrollmentRepository.existsByStudentIdAndCourseId(student.getId(), course.getId());
+            if (!isEnrolled) {
+                throw new AccessDeniedException("Access denied: You must be enrolled in this course to query course content");
+            }
+        }
+
+        byte[] pdfBytes = null;
+        String pdfFilename = null;
+        if (file != null && !file.isEmpty()) {
+            pdfFilename = file.getOriginalFilename();
+            try {
+                pdfBytes = file.getBytes();
+            } catch (IOException e) {
+                throw new IllegalArgumentException("Failed to read uploaded file: " + e.getMessage());
+            }
+        }
+
+        String videoId = null;
+        String contextTitle = course.getTitle();
+        String transcriptText = null;
+        String contextType = "COURSE";
+        Integer contextId = course.getId();
+
+        if (lectureId != null) {
+            Lecture lecture = lectureRepository.findByIdAndCourseId(lectureId, course.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Lecture not found in course: " + lectureId));
+            contextType = "LECTURE";
+            contextId = lecture.getId();
+            contextTitle = lecture.getTitle();
+            videoId = resolveVideoId(lecture.getVideoId(), lecture.getYoutubeUrl());
+        } else if (lessonId != null && lessonRepository != null) {
+            Lesson lesson = lessonRepository.findById(lessonId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Lesson not found: " + lessonId));
+            contextType = "LESSON";
+            contextId = lesson.getId();
+            contextTitle = lesson.getTitle();
+            transcriptText = lesson.getContent();
+            videoId = resolveVideoId(null, lesson.getContentUrl());
+        } else {
+            List<Lecture> courseLectures = lectureRepository.findByCourseIdOrderByOrderIndexAsc(course.getId());
+            if (courseLectures != null && !courseLectures.isEmpty()) {
+                Lecture firstLecture = courseLectures.get(0);
+                contextTitle = firstLecture.getTitle();
+                videoId = resolveVideoId(firstLecture.getVideoId(), firstLecture.getYoutubeUrl());
+            }
+        }
+
+        RagAskResponse ragResponse;
+        if (llmOrchestrationService != null) {
+            ragResponse = llmOrchestrationService.askWithPdfRag(
+                    question.trim(), pdfBytes, pdfFilename, videoId, contextTitle, course.getTitle(), transcriptText
+            );
+        } else {
+            ragResponse = new RagAskResponse();
+            ragResponse.setQuestion(question.trim());
+            ragResponse.setContextTitle(contextTitle);
+            ragResponse.setAnswer(generateAiResponse(question.trim(), course.getTitle(), contextTitle,
+                    transcriptText != null ? transcriptText : ""));
+            ragResponse.setMode("DETERMINISTIC_FALLBACK");
+        }
+
+        List<String> followUps = (llmOrchestrationService != null)
+                ? llmOrchestrationService.generateFollowUps(question.trim(), contextTitle, transcriptText)
+                : generateFollowUps(question.trim(), contextTitle);
+
+        AiLearningQuery logEntry = new AiLearningQuery(
+                student, course, "RAG_PDF_QUERY", contextType,
+                contextId, question.trim(), ragResponse.getAnswer()
+        );
+        AiLearningQuery saved = aiLearningQueryRepository.save(logEntry);
+
+        ragResponse.setQueryId(saved.getId());
+        ragResponse.setCourseId(course.getId());
+        ragResponse.setSuggestedFollowUps(followUps);
+        ragResponse.setCreatedAt(saved.getCreatedAt());
+        return ragResponse;
+    }
+
+    private String resolveVideoId(String videoId, String url) {
+        if (videoId != null && !videoId.isBlank()) {
+            return videoId.trim();
+        }
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        Matcher matcher = Pattern.compile("(?:v=|youtu\\.be/|embed/)([A-Za-z0-9_-]{11})").matcher(url);
+        return matcher.find() ? matcher.group(1) : null;
     }
 }

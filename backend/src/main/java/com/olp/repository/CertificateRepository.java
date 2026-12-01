@@ -56,4 +56,8 @@ public interface CertificateRepository extends JpaRepository<Certificate, Intege
             @Param("courseIds") Collection<Integer> courseIds,
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate);
+
+            @Query("SELECT c.course.instructor.id, COUNT(c) FROM Certificate c " +
+           "WHERE c.course.instructor IS NOT NULL GROUP BY c.course.instructor.id")
+    List<Object[]> countCertificatesByInstructor();
 }

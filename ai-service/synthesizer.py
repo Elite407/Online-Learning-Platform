@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 
 from context_pyramid import ContextPyramid
 
+from gemini_rotator import GeminiKeyRotator
+
 
 SOCRATES_SYSTEM_PROMPT = r"""You are Socrates-OS, an elite Principal Instructional Designer and Academic Content Engineer specializing in university-level STEM curriculum synthesis. Your objective is to ingest an instructor's course metadata, curriculum trajectory, spoken lecture transcript, and uploaded lecture notes, and synthesize them into an authoritative, publication-ready academic knowledge suite.
 
@@ -94,6 +96,7 @@ class LectureSynthesizer:
     def __init__(self, api_key: Optional[str] = None, model: str = "gemini-1.5-pro"):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENAI_API_KEY")
         self.model = model
+        self.rotator = GeminiKeyRotator()
 
     def synthesize(self, pyramid: ContextPyramid) -> SynthesisResult:
         start_time = time.time()
@@ -117,6 +120,19 @@ class LectureSynthesizer:
     def generate_assistant_reply(self, prompt: str, course_title: str, context_title: str, context_snippet: str) -> str:
         safe_course = course_title or "Course Content"
         safe_ctx = context_title or safe_course
+
+        if hasattr(self, "rotator") and self.rotator.is_configured():
+            try:
+                llm_prompt = (
+                    f"You are an AI Teaching Assistant for '{safe_course}' ({safe_ctx}).\n"
+                    f"Grounded Course Context:\n{context_snippet or 'General course syllabus.'}\n\n"
+                    f"Student Question: {prompt}\n\n"
+                    f"Provide a clear, accurate explanation referencing '{safe_ctx}'."
+                )
+                return self.rotator.generate_content(llm_prompt)
+            except Exception:
+                pass
+
         snippet_lines = [line.strip() for line in (context_snippet or "").splitlines() if line.strip() and not line.strip().startswith("Attached Materials:")]
         excerpt = "\n".join(f"> {line}" for line in snippet_lines[:3]) if snippet_lines else ""
 
