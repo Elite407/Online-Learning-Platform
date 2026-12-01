@@ -6,6 +6,7 @@
 -- users: look up by email during login
 -- (The UNIQUE constraint on email already creates an implicit index,
 --  so we do NOT need a separate index on users.email)
+CREATE INDEX IF NOT EXISTS idx_users_phone_number ON users(phone_number);
 
 -- courses: list all courses by a specific instructor
 CREATE INDEX idx_courses_instructor_id ON courses(instructor_id);

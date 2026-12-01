@@ -38,6 +38,10 @@ class OtpAuthServiceTest {
         private JwtUtil jwtUtil;
         @Mock
         private EmailService emailService;
+        @Mock
+        private SmsService smsService;
+        @Mock
+        private SupabasePhoneAuth supabasePhoneAuth;
 
         @InjectMocks
         private OtpAuthService otpAuthService;
@@ -588,7 +592,6 @@ class OtpAuthServiceTest {
                 User u = user(4, "acct@example.com", "student", "active");
                 TwoFactorToken t = token(u, "123456", "PASSWORD_RESET", 0, false);
                 when(userRepository.findByEmail("acct@example.com")).thenReturn(Optional.of(u));
-                when(tokenRepository.findLatestUnusedByUserAndPurpose(u, "PASSWORD_RESET")).thenReturn(Optional.of(t));
 
                 IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                                 () -> otpAuthService
@@ -862,5 +865,126 @@ class OtpAuthServiceTest {
 
                 assertEquals("newhash", current.getPasswordHash());
                 verify(userRepository).save(current);
+        }
+
+        // =====================================================================
+        // Mobile OTP Password Reset
+        // =====================================================================
+
+        @Test
+        void testSendMobilePasswordResetOtp_InvalidFormat_Throws() {
+                IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                                () -> otpAuthService.sendMobilePasswordResetOtp("123"));
+
+                assertTrue(ex.getMessage().contains("valid mobile number"));
+                verifyNoInteractions(userRepository, tokenRepository, smsService);
+        }
+
+        @Test
+        void testSendMobilePasswordResetOtp_UnknownMobile_ReturnsGenericReceipt() {
+                when(userRepository.findByPhoneNumber("+919876543210")).thenReturn(Optional.empty());
+
+                assertNotNull(otpAuthService.sendMobilePasswordResetOtp("+91 98765-43210"));
+                verifyNoInteractions(tokenRepository, smsService);
+        }
+
+        @Test
+        void testSendMobilePasswordResetOtp_Success_SavesTokenAndDispatchesSms() {
+                User u = user(10, "mobile@example.com", "student", "active");
+                u.setPhoneNumber("+919876543210");
+                u.setPhoneVerified(true);
+                when(userRepository.findByPhoneNumber("+919876543210")).thenReturn(Optional.of(u));
+                when(userRepository.lockForPhoneVerification(10)).thenReturn(Optional.of(u));
+                org.springframework.test.util.ReflectionTestUtils.setField(otpAuthService, "supabasePhoneAuth", supabasePhoneAuth);
+
+                LocalDateTime before = LocalDateTime.now();
+                SendOtpResponse res = otpAuthService.sendMobilePasswordResetOtp("+91 98765-43210");
+                LocalDateTime after = LocalDateTime.now();
+
+                assertNotNull(res.getMaskedPhone());
+                assertEquals("+91****10", res.getMaskedPhone());
+                assertNull(res.getMaskedEmail());
+
+                ArgumentCaptor<TwoFactorToken> captor = ArgumentCaptor.forClass(TwoFactorToken.class);
+                verify(tokenRepository).invalidateAllForUserAndPurpose(u, "MOBILE_RESET");
+                verify(tokenRepository).save(captor.capture());
+                assertFreshToken(captor.getValue(), u, "MOBILE_RESET", before, after);
+                verify(supabasePhoneAuth).send("+919876543210", true);
+        }
+
+        @Test
+        void testResetPasswordWithMobileOtp_Success_UpdatesPasswordAndMarksTokenUsed() {
+                User u = user(10, "mobile@example.com", "student", "active");
+                u.setPhoneNumber("+919876543210");
+                u.setPhoneVerified(true);
+                TwoFactorToken t = token(u, "000000", "MOBILE_RESET", 0, false);
+
+                when(userRepository.findByPhoneNumber("+919876543210")).thenReturn(Optional.of(u));
+                when(userRepository.lockForPhoneVerification(10)).thenReturn(Optional.of(u));
+                org.springframework.test.util.ReflectionTestUtils.setField(otpAuthService, "supabasePhoneAuth", supabasePhoneAuth);
+                when(tokenRepository.findLatestUnusedByUserAndPurpose(u, "MOBILE_RESET")).thenReturn(Optional.of(t));
+                when(supabasePhoneAuth.verify("+919876543210", "654321")).thenReturn(java.util.UUID.randomUUID());
+                when(passwordEncoder.encode("newPass123")).thenReturn("encodedNewHash");
+
+                otpAuthService.resetPasswordWithMobileOtp(
+                                new ResetPasswordWithMobileOtpRequest("+919876543210", "654321", "newPass123", "newPass123"));
+
+                assertTrue(t.isUsed());
+                assertEquals("encodedNewHash", u.getPasswordHash());
+                verify(userRepository).save(u);
+        }
+
+        @Test
+        void testResetPasswordWithMobileOtp_WrongOtp_IncrementsAttemptsAndThrows() {
+                User u = user(10, "mobile@example.com", "student", "active");
+                u.setPhoneNumber("+919876543210");
+                u.setPhoneVerified(true);
+                TwoFactorToken t = token(u, "000000", "MOBILE_RESET", 1, false);
+
+                when(userRepository.findByPhoneNumber("+919876543210")).thenReturn(Optional.of(u));
+                when(userRepository.lockForPhoneVerification(10)).thenReturn(Optional.of(u));
+                org.springframework.test.util.ReflectionTestUtils.setField(otpAuthService, "supabasePhoneAuth", supabasePhoneAuth);
+                when(tokenRepository.findLatestUnusedByUserAndPurpose(u, "MOBILE_RESET")).thenReturn(Optional.of(t));
+                when(supabasePhoneAuth.verify("+919876543210", "000000"))
+                                .thenThrow(new OtpInvalidException("Invalid or expired code. 1 attempt(s) remaining."));
+
+                OtpInvalidException ex = assertThrows(OtpInvalidException.class,
+                                () -> otpAuthService.resetPasswordWithMobileOtp(
+                                                new ResetPasswordWithMobileOtpRequest("+919876543210", "000000", "newPass123", "newPass123")));
+
+                assertEquals(2, t.getAttemptCount());
+                assertTrue(ex.getMessage().contains("1 attempt(s) remaining"));
+                verify(userRepository, never()).save(any());
+        }
+        @Test
+        void unverifiedNumberCannotRequestOrCompleteRecovery() {
+                User u = user(10, "student@example.com", "student", "active");
+                u.setPhoneNumber("+919876543210");
+                when(userRepository.findByPhoneNumber(u.getPhoneNumber())).thenReturn(Optional.of(u));
+                assertNotNull(otpAuthService.sendMobilePasswordResetOtp(u.getPhoneNumber()));
+                assertThrows(OtpInvalidException.class, () -> otpAuthService.resetPasswordWithMobileOtp(
+                        new ResetPasswordWithMobileOtpRequest(u.getPhoneNumber(), "123456", "newPass123", "newPass123")));
+                verifyNoInteractions(tokenRepository, smsService);
+        }
+
+        @Test
+        void signupCodeVerifiesOnlyCurrentNumber() {
+                User u = user(10, "student@example.com", "student", "active");
+                u.setPhoneNumber("+919876543210");
+                when(userRepository.lockForPhoneVerification(10)).thenReturn(Optional.of(u));
+                org.springframework.test.util.ReflectionTestUtils.setField(otpAuthService, "supabasePhoneAuth", supabasePhoneAuth);
+                otpAuthService.sendSignupPhoneCode(10);
+                ArgumentCaptor<TwoFactorToken> captured = ArgumentCaptor.forClass(TwoFactorToken.class);
+                verify(tokenRepository).save(captured.capture());
+                TwoFactorToken challenge = captured.getValue();
+                assertEquals("VERIFY_PHONE", challenge.getPurpose());
+                assertFalse(u.isPhoneVerified());
+                when(tokenRepository.findLatestUnusedByUserAndPurpose(u, "VERIFY_PHONE")).thenReturn(Optional.of(challenge));
+                when(supabasePhoneAuth.verify("+919876543210", "654321")).thenReturn(java.util.UUID.randomUUID());
+                otpAuthService.verifySignupPhone(10, "654321");
+                assertTrue(u.isPhoneVerified());
+                assertTrue(challenge.isUsed());
+                u.setPhoneNumber("+919876543211");
+                assertFalse(u.isPhoneVerified());
         }
 }

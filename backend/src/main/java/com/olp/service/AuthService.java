@@ -122,6 +122,13 @@ public class AuthService {
                 hashedPassword,
                 role,
                 initialStatus);
+        String normalizedPhone = SmsService.normalizePhoneNumber(request.getPhoneNumber());
+        if (normalizedPhone != null) {
+            if (userRepository.existsByPhoneNumber(normalizedPhone)) {
+                throw new IllegalArgumentException("An account with this mobile number already exists");
+            }
+            user.setPhoneNumber(normalizedPhone);
+        }
         user = userRepository.save(user);
 
         // 5. FR-I01: If instructor, initialize profile and dispatch email verification
