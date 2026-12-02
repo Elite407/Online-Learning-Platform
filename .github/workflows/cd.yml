@@ -183,6 +183,25 @@ jobs:
             echo "ℹ️ VERCEL_DEPLOY_HOOK secret not configured. Skipping Vercel trigger."
           fi
 
+      - name: Verify Live Render Backend Health
+        env:
+          RENDER_HEALTH_URL: ${{ vars.RENDER_HEALTH_URL || 'https://online-learning-platform-7iql.onrender.com/actuator/health' }}
+        run: |
+          echo "Polling live Render backend at $RENDER_HEALTH_URL..."
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /tmp/render-health.json -w "%{http_code}" "$RENDER_HEALTH_URL" || true)
+            if [ "$code" = "200" ] && grep -q '"UP"' /tmp/render-health.json; then
+              echo "Render backend is UP (HTTP 200):"
+              cat /tmp/render-health.json
+              exit 0
+            fi
+            echo "Attempt $i/20: HTTP $code — waiting 15s..."
+            sleep 15
+          done
+          echo "ERROR: Render backend did not report UP at $RENDER_HEALTH_URL"
+          cat /tmp/render-health.json 2>/dev/null || true
+          exit 1
+
       - name: CD Summary
         run: |
           echo "### 🚀 Continuous Deployment Summary" >> $GITHUB_STEP_SUMMARY

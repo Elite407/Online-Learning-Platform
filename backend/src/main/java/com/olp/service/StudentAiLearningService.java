@@ -39,6 +39,9 @@ public class StudentAiLearningService {
     private final LectureNotesDocumentRepository notesDocumentRepository;
     private final AiLectureSynthesisRepository synthesisRepository;
 
+    @Autowired(required = false)
+    private AiQuotaAndByokService aiQuotaAndByokService;
+
     @Autowired
     public StudentAiLearningService(CourseRepository courseRepository,
                                     EnrollmentRepository enrollmentRepository,
@@ -156,6 +159,7 @@ public class StudentAiLearningService {
         }
 
         String contextSnippet = contextBuilder.toString().trim();
+        boolean usedByok = authorizeAiCall(student);
 
         // Generate context-aware educational response via synthesis engine with fallback
         String aiReply = null;
@@ -170,6 +174,7 @@ public class StudentAiLearningService {
         if (followUps == null || followUps.isEmpty()) {
             followUps = generateFollowUps(request.getPrompt().trim(), contextTitle);
         }
+        recordAiUsage(student, "CHAT_QUERY", request.getPrompt(), aiReply, usedByok);
 
         AiLearningQuery log = new AiLearningQuery(
                 student, course, "CHAT_QUERY", request.getContextType(),
@@ -238,6 +243,7 @@ public class StudentAiLearningService {
         }
 
         String snippet = contextContent.toString().trim();
+        boolean usedByok = authorizeAiCall(student);
         AiSummaryResponse summaryResponse = null;
         if (llmOrchestrationService != null) {
             summaryResponse = llmOrchestrationService.generateContextualSummary(
@@ -267,6 +273,7 @@ public class StudentAiLearningService {
                 student, course, "SUMMARY", sourceType, sourceId, "Generate summary for: " + sourceTitle, summaryResponse.getSummary()
         );
         aiLearningQueryRepository.save(log);
+        recordAiUsage(student, "SUMMARY", sourceTitle, summaryResponse.getSummary(), usedByok);
 
         return summaryResponse;
     }
@@ -564,6 +571,7 @@ public class StudentAiLearningService {
             }
         }
 
+        boolean usedByok = authorizeAiCall(student);
         RagAskResponse ragResponse;
         if (llmOrchestrationService != null) {
             ragResponse = llmOrchestrationService.askWithPdfRag(
@@ -581,6 +589,7 @@ public class StudentAiLearningService {
         List<String> followUps = (llmOrchestrationService != null)
                 ? llmOrchestrationService.generateFollowUps(question.trim(), contextTitle, transcriptText)
                 : generateFollowUps(question.trim(), contextTitle);
+        recordAiUsage(student, "RAG_QA", question, ragResponse.getAnswer(), usedByok);
 
         AiLearningQuery logEntry = new AiLearningQuery(
                 student, course, "RAG_PDF_QUERY", contextType,
@@ -604,5 +613,21 @@ public class StudentAiLearningService {
         }
         Matcher matcher = Pattern.compile("(?:v=|youtu\\.be/|embed/)([A-Za-z0-9_-]{11})").matcher(url);
         return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private boolean authorizeAiCall(User student) {
+        if (aiQuotaAndByokService == null || student == null || student.getId() == null) {
+            return false;
+        }
+        return aiQuotaAndByokService.authorizeAndResolveByok(student, "gemini").isPresent();
+    }
+
+    private void recordAiUsage(User student, String feature, String promptText, String responseText, boolean usedByok) {
+        if (aiQuotaAndByokService == null || student == null || student.getId() == null) {
+            return;
+        }
+        int promptTokens = promptText != null ? Math.max(1, promptText.length() / 4) : 0;
+        int completionTokens = responseText != null ? Math.max(1, responseText.length() / 4) : 0;
+        aiQuotaAndByokService.recordUsage(student.getId(), feature, "gemini", promptTokens, completionTokens, usedByok);
     }
 }
