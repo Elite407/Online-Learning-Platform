@@ -5,10 +5,9 @@ import OtpAuthModal from './OtpAuthModal';
 import { useAuth } from '../context/AuthContext';
 import api, { authAPI } from '../services/api';
 
-// Official Google OAuth 2.0 Web Client ID from Google Cloud Console
-const GOOGLE_CLIENT_ID =
-  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-  '507577176126-kqjfjqqhsh8fc38gb8t5kpejielav77s.apps.googleusercontent.com';
+// Must match GOOGLE_CLIENT_ID on the backend. Keeping this deployment-specific
+// prevents a preview or production build from silently using the wrong audience.
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 
 export default function SignInPage({ onNavigateHome, onNavigateDashboard, initialNotice }) {
   const { login, register, setSession } = useAuth();
@@ -115,6 +114,13 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
     const script = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
     const render = () => {
       if (!googleButton.current || !window.google?.accounts?.id) return;
+      if (!GOOGLE_CLIENT_ID) {
+        setAlertMessage({
+          type: 'error',
+          text: 'Google sign-in is not configured for this deployment.',
+        });
+        return;
+      }
       const identity = window.google.accounts.id;
       identity.initialize({
         client_id: GOOGLE_CLIENT_ID,

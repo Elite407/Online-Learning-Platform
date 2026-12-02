@@ -20,7 +20,8 @@ public class SupabasePhoneAuth {
     private final String key;
 
     public SupabasePhoneAuth(RestTemplateBuilder builder,
-            @Value("${SUPABASE_URL:}") String url, @Value("${SUPABASE_PUBLISHABLE_KEY:}") String key) {
+            @Value("${app.supabase.url:${SUPABASE_URL:}}") String url,
+            @Value("${app.supabase.publishable-key:${SUPABASE_PUBLISHABLE_KEY:}}") String key) {
         this.url = url.replaceAll("/+$", "");
         this.key = key;
         this.client = builder.setConnectTimeout(Duration.ofSeconds(3)).setReadTimeout(Duration.ofSeconds(8)).build();
