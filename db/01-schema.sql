@@ -1803,3 +1803,67 @@ DROP TRIGGER IF EXISTS trg_protect_payout_statements_truncate ON instructor_payo
 CREATE TRIGGER trg_protect_payout_statements_truncate
     BEFORE TRUNCATE ON instructor_payout_statements
     FOR EACH STATEMENT EXECUTE FUNCTION protect_issued_payout_statements();
+
+-- =========================
+-- Step 65 / FR-I51: Admin Gamification Limits & Per-Course Gamification Rules
+-- =========================
+CREATE TABLE IF NOT EXISTS gamification_admin_limits (
+    id                               SERIAL PRIMARY KEY,
+    max_points_per_lecture           INTEGER   NOT NULL DEFAULT 50,
+    max_points_per_quiz              INTEGER   NOT NULL DEFAULT 100,
+    max_points_per_exam              INTEGER   NOT NULL DEFAULT 200,
+    max_points_per_assignment        INTEGER   NOT NULL DEFAULT 100,
+    max_points_per_discussion        INTEGER   NOT NULL DEFAULT 50,
+    max_points_per_course_completion INTEGER   NOT NULL DEFAULT 500,
+    max_points_per_daily_login       INTEGER   NOT NULL DEFAULT 25,
+    max_streak_bonus_points          INTEGER   NOT NULL DEFAULT 100,
+    min_streak_days                  INTEGER   NOT NULL DEFAULT 2,
+    max_streak_days                  INTEGER   NOT NULL DEFAULT 365,
+    max_badge_points_threshold       INTEGER   NOT NULL DEFAULT 10000,
+    max_challenge_points_reward      INTEGER   NOT NULL DEFAULT 500,
+    max_active_challenges_per_course INTEGER   NOT NULL DEFAULT 10,
+    updated_by                       INTEGER   REFERENCES users(id) ON DELETE SET NULL,
+    updated_at                       TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_gamif_admin_streak_bounds CHECK (min_streak_days >= 1 AND max_streak_days >= min_streak_days)
+);
+
+CREATE TABLE IF NOT EXISTS course_gamification_rules (
+    id                          SERIAL PRIMARY KEY,
+    course_id                   INTEGER   NOT NULL UNIQUE REFERENCES courses(id) ON DELETE CASCADE,
+    gamification_enabled        BOOLEAN   NOT NULL DEFAULT TRUE,
+    points_lecture_completed    INTEGER   NOT NULL DEFAULT 10,
+    points_quiz_passed          INTEGER   NOT NULL DEFAULT 25,
+    points_exam_passed          INTEGER   NOT NULL DEFAULT 50,
+    points_assignment_submitted INTEGER   NOT NULL DEFAULT 20,
+    points_discussion_post      INTEGER   NOT NULL DEFAULT 15,
+    points_course_completed     INTEGER   NOT NULL DEFAULT 150,
+    points_daily_login          INTEGER   NOT NULL DEFAULT 5,
+    streak_enabled              BOOLEAN   NOT NULL DEFAULT TRUE,
+    streak_milestone_days       INTEGER   NOT NULL DEFAULT 7,
+    streak_bonus_points         INTEGER   NOT NULL DEFAULT 25,
+    badges_enabled              BOOLEAN   NOT NULL DEFAULT TRUE,
+    quiz_badge_min_passes       INTEGER   NOT NULL DEFAULT 1,
+    badge_points_threshold      INTEGER   NOT NULL DEFAULT 100,
+    badge_criteria_json         TEXT,
+    leaderboard_enabled         BOOLEAN   NOT NULL DEFAULT TRUE,
+    challenges_enabled          BOOLEAN   NOT NULL DEFAULT TRUE,
+    leaderboard_alias_allowed   BOOLEAN   NOT NULL DEFAULT TRUE,
+    leaderboard_force_alias     BOOLEAN   NOT NULL DEFAULT FALSE,
+    leaderboard_top_limit       INTEGER   NOT NULL DEFAULT 20,
+    updated_by                  INTEGER   REFERENCES users(id) ON DELETE SET NULL,
+    created_at                  TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at                  TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_course_gamif_top_limit CHECK (leaderboard_top_limit BETWEEN 5 AND 100)
+);
+
+-- =========================
+-- Step 66 / FR-I52: Student Leaderboard Privacy Alias Preferences
+-- =========================
+CREATE TABLE IF NOT EXISTS student_leaderboard_preferences (
+    id         SERIAL PRIMARY KEY,
+    student_id INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    course_id  INTEGER     REFERENCES courses(id) ON DELETE CASCADE,
+    use_alias  BOOLEAN     NOT NULL DEFAULT FALSE,
+    alias_name VARCHAR(40),
+    updated_at TIMESTAMP   NOT NULL DEFAULT NOW()
+);

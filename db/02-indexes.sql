@@ -387,3 +387,13 @@ CREATE INDEX IF NOT EXISTS idx_payout_statements_instructor_period
     ON instructor_payout_statements (instructor_id, period_start DESC, version_number DESC);
 CREATE INDEX IF NOT EXISTS idx_payout_statements_series_latest
     ON instructor_payout_statements (statement_series_key, is_latest);
+
+-- Step 65 / FR-I51 & Step 66 / FR-I52: Gamification Rules, Challenges & Leaderboard Alias Indexes
+CREATE INDEX IF NOT EXISTS idx_learning_challenges_course_active
+    ON learning_challenges (course_id, is_active, start_date DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_student_leaderboard_pref_course
+    ON student_leaderboard_preferences (student_id, course_id) WHERE course_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_student_leaderboard_pref_global
+    ON student_leaderboard_preferences (student_id) WHERE course_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_student_leaderboard_pref_course_lookup
+    ON student_leaderboard_preferences (course_id, student_id);

@@ -19,6 +19,9 @@ public interface StudentGamificationRepository extends JpaRepository<StudentGami
     @Query("SELECT g FROM StudentGamification g JOIN FETCH g.student ORDER BY g.totalPoints DESC, g.currentStreakDays DESC")
     List<StudentGamification> findLeaderboard(Pageable pageable);
 
+    @Query("SELECT g FROM StudentGamification g JOIN FETCH g.student WHERE g.student.id IN :studentIds ORDER BY g.totalPoints DESC, g.currentStreakDays DESC")
+    List<StudentGamification> findLeaderboardByStudentIds(@Param("studentIds") java.util.Collection<Integer> studentIds, Pageable pageable);
+
     @Query("SELECT COUNT(g) + 1 FROM StudentGamification g WHERE g.totalPoints > :points")
     int computeRankByPoints(@Param("points") Integer points);
 }
