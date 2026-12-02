@@ -47,8 +47,10 @@ public class InstructorPayoutController {
 
     /**
      * Admin endpoint: Halts an instructor payout due to disputes or policy reviews (US-A26).
+     * ADM-047: Enforce controller-level admin / MANAGE_FINANCE RBAC guard.
      */
     @PostMapping("/payouts/{earningId}/halt")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public ResponseEntity<Map<String, String>> haltPayout(
             @AuthenticationPrincipal User currentUser,
             @PathVariable Integer earningId,
@@ -60,8 +62,10 @@ public class InstructorPayoutController {
 
     /**
      * Admin endpoint: Releases hold on an instructor payout (US-A26).
+     * ADM-047: Enforce controller-level admin / MANAGE_FINANCE RBAC guard.
      */
     @PostMapping("/payouts/{earningId}/unhalt")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public ResponseEntity<Map<String, String>> unhaltPayout(
             @AuthenticationPrincipal User currentUser,
             @PathVariable Integer earningId, @RequestBody Map<String,String> body) {

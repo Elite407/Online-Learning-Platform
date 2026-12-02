@@ -62,8 +62,10 @@ public class CouponController {
 
     /**
      * Admin endpoint: creates a new promotional campaign.
+     * ADM-046: Enforce controller-level admin / MANAGE_FINANCE RBAC guard.
      */
     @PostMapping("/create")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public ResponseEntity<Coupon> createCoupon(
             @AuthenticationPrincipal User currentUser,
             @RequestBody Coupon coupon) {
@@ -73,8 +75,10 @@ public class CouponController {
 
     /**
      * Admin endpoint: toggles coupon active/inactive status (US-A25).
+     * ADM-046: Enforce controller-level admin / MANAGE_FINANCE RBAC guard.
      */
     @PatchMapping("/{couponId}/toggle")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public ResponseEntity<Coupon> toggleCoupon(
             @AuthenticationPrincipal User currentUser,
             @PathVariable Integer couponId) {
