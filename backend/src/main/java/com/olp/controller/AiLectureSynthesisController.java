@@ -261,6 +261,8 @@ public class AiLectureSynthesisController {
                 question.setDefaultMarks(BigDecimal.ONE);
                 question.setTopic(targetTopic != null && !targetTopic.isBlank() ? targetTopic : (lesson != null ? lesson.getTitle() : "AI Generated"));
                 question.setDifficulty(qDto.bloomLevel() != null ? qDto.bloomLevel().toUpperCase() : "MEDIUM");
+                question.setOrigin("AI_GENERATED");
+                question.setIsBankQuestion(Boolean.TRUE);
 
                 questionRepository.save(question);
             }
