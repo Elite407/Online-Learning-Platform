@@ -11,7 +11,7 @@ This document presents the distribution of system requirements into high-level E
 * **NFRs / DRs:** NFR-13, NFR-14, NFR-17; DR-04
 * **Sprint Allocation:**
   - Sprint 1: Student and Instructor registration, login, logout, password reset flow.
-  - Sprint 1B: Admin elevated login with MFA challenge and user recovery overrides.
+  - Sprint 2: Admin elevated login with MFA challenge and user recovery overrides.
 
 ---
 
@@ -38,7 +38,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S07`, `US-S08`, `US-S09`
 * **FRs:** FR-12
 * **NFRs:** NFR-12, NFR-20, NFR-22
-* **Sprint Allocation:** Sprint 1 (Free Enrollment & Wishlist); Sprint 5A (Paid Checkout & Enrollment Gates).
+* **Sprint Allocation:** Sprint 1 (Free Enrollment & Wishlist); Sprint 3 (Paid Checkout & Enrollment Gates).
 
 ---
 
@@ -49,9 +49,8 @@ This document presents the distribution of system requirements into high-level E
 * **NFRs:** NFR-03, NFR-12, NFR-17, NFR-20, NFR-27
 * **Sprint Allocation:**
   - Sprint 1: Basic course creation, draft/publish toggle, instructor dashboard.
-  - Sprint 1B: Admin review submission queue (`pending_review`).
-  - Sprint 2: Hierarchical modules/sections organization.
-  - Sprint 5A: Pricing, discounts, prerequisites, and archiving.
+  - Sprint 2: Admin review submission queue (`pending_review`); hierarchical modules/sections organization.
+  - Sprint 3: Pricing, discounts, prerequisites, and archiving.
 
 ---
 
@@ -63,8 +62,7 @@ This document presents the distribution of system requirements into high-level E
 * **Sprint Allocation:**
   - Sprint 1: Add/reorder/delete video lectures, stream playlist.
   - Sprint 2: Supplementary materials (PDF notes, slides, bookmarks).
-  - Sprint 3: Lecture transcript & subtitle capture for RAG indexing.
-  - Sprint 5A: Scheduled content release gates.
+  - Sprint 3: Lecture transcript & subtitle capture for RAG indexing; scheduled content release gates.
 
 ---
 
@@ -103,7 +101,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S28` to `US-S33`, `US-S52`, `US-S53`, `US-I30`, `US-I32`, `US-A17`
 * **FRs:** FR-26, FR-27
 * **NFRs:** NFR-03, NFR-07, NFR-10, NFR-11, NFR-24; DR-ED06, DR-ED08
-* **Sprint Allocation:** Sprint 4A
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -112,7 +110,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S48` to `US-S51`, `US-S54` to `US-S57`, `US-I31`, `US-I34`, `US-A18`, `US-A19`
 * **FRs:** FR-28, FR-29
 * **NFRs:** NFR-07, NFR-18, NFR-23, NFR-32; DR-06, DR-07
-* **Sprint Allocation:** Sprint 4B
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -121,7 +119,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S34`, `US-S35`, `US-I33`, `US-I35` to `US-I39`
 * **FRs:** FR-30
 * **NFRs:** NFR-17, NFR-19, NFR-20; DR-01, DR-ED04
-* **Sprint Allocation:** Sprint 4A
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -130,7 +128,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S36` to `US-S40`, `US-I40` to `US-I43`, `US-A15`, `US-A16`
 * **FRs:** FR-31
 * **NFRs:** NFR-17, NFR-19, NFR-23; DR-ED05
-* **Sprint Allocation:** Sprint 4B
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -139,7 +137,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S41` to `US-S47`, `US-S71`, `US-S72`
 * **FRs:** FR-24
 * **NFRs:** NFR-04, NFR-05, NFR-17, NFR-20
-* **Sprint Allocation:** Sprint 3 (AI Study Schedule & Weakness Diagnostics); Sprint 4B (Cumulative Gradebook).
+* **Sprint Allocation:** Sprint 3 (AI Study Schedule, Weakness Diagnostics & Cumulative Gradebook).
 
 ---
 
@@ -148,7 +146,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-I48` (stats), `US-I49`, `FR-I45` to `FR-I47`
 * **FRs:** FR-15
 * **NFRs:** NFR-05, NFR-17, NFR-30
-* **Sprint Allocation:** Sprint 1 (Basic Stats); Sprint 4B (Analytics & Gradebook Export).
+* **Sprint Allocation:** Sprint 1 (Basic Stats); Sprint 3 (Analytics & Gradebook Export).
 
 ---
 
@@ -157,7 +155,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S58` to `US-S61`, `US-I44` to `US-I47`, `US-A27`, `US-A28`
 * **FRs:** FR-16
 * **NFRs:** NFR-17, NFR-20, NFR-23
-* **Sprint Allocation:** Sprint 1 (Announcements); Sprint 2 (Forums & Notifications); Sprint 5B (Admin Broadcasts).
+* **Sprint Allocation:** Sprint 1 (Announcements); Sprint 2 (Forums & Notifications); Sprint 3 (Admin Broadcasts).
 
 ---
 
@@ -166,7 +164,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S62` to `US-S66`, `US-I51`, `US-I52`, `US-I56`, `US-I57`
 * **FRs:** FR-35
 * **NFRs:** NFR-03, NFR-17, NFR-20
-* **Sprint Allocation:** Sprint 5B
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -184,7 +182,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-S10`, `US-S73` to `US-S75`, `US-I61`, `US-I62`, `US-A29`
 * **FRs:** FR-34
 * **NFRs:** NFR-17, NFR-22, NFR-34; DR-01, DR-02, DR-ED01
-* **Sprint Allocation:** Sprint 5B
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -193,7 +191,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-PG01` to `US-PG04`, `US-PG09` to `US-PG11`, `US-I10`
 * **FRs:** FR-32
 * **NFRs:** NFR-12, NFR-15, NFR-16; DR-PY01 to DR-PY03
-* **Sprint Allocation:** Sprint 5A
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -202,7 +200,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-PG05` to `US-PG08`, `US-PG12` to `US-PG15`, `US-I53` to `US-I55`, `US-A23` to `US-A26`
 * **FRs:** FR-33
 * **NFRs:** NFR-15, NFR-16, NFR-19, NFR-33; DR-PY04 to DR-PY09
-* **Sprint Allocation:** Sprint 5A
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -211,7 +209,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-A02`, `US-A03`, `US-A04`, `US-A06` to `US-A10`
 * **FRs:** FR-36
 * **NFRs:** NFR-02, NFR-05, NFR-17, NFR-19
-* **Sprint Allocation:** Sprint 1B
+* **Sprint Allocation:** Sprint 2
 
 ---
 
@@ -220,7 +218,7 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-A11` to `US-A14`, `US-I42`
 * **FRs:** FR-36
 * **NFRs:** NFR-05, NFR-17, NFR-19, NFR-23; DR-08
-* **Sprint Allocation:** Sprint 5B
+* **Sprint Allocation:** Sprint 3
 
 ---
 
@@ -229,11 +227,11 @@ This document presents the distribution of system requirements into high-level E
 * **Stories:** `US-A20` to `US-A22`, `US-A30` to `US-A32`
 * **FRs:** FR-36
 * **NFRs:** NFR-05, NFR-19, NFR-30 to NFR-33; DR-15
-* **Sprint Allocation:** Sprint 1B (Audit Logs); Sprint 5B (Analytics & Privacy).
+* **Sprint Allocation:** Sprint 2 (Audit Logs); Sprint 3 (Analytics & Privacy).
 
 ---
 
 ## Epic 25: Platform Quality & Hardening
 **Goal:** System-wide load testing for 2,000 concurrent students, DR recovery drill, WCAG accessibility, and security compliance.
 * **Stories:** Cross-cutting NFRs
-* **Sprint Allocation:** Sprint 6
+* **Sprint Allocation:** Sprint 3
