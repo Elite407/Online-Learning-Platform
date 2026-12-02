@@ -26,12 +26,28 @@ class EmailServiceTest {
     @Mock
     private JavaMailSender mailSender;
 
+    @Mock
+    private BrevoEmailClient brevoEmailClient;
+
     private EmailService emailService;
 
     @BeforeEach
     void setUp() {
         emailService = new EmailService(mailSender);
         ReflectionTestUtils.setField(emailService, "senderEmail", "noreply@focotech.com");
+        ReflectionTestUtils.setField(emailService, "brevoEmailClient", brevoEmailClient);
+    }
+
+    @Test
+    void testSendOtpEmail_ConfiguredHttpsProvider_AvoidsBlockedSmtpPort() {
+        when(brevoEmailClient.isConfigured()).thenReturn(true);
+
+        emailService.sendOtpEmail("user@example.com", "Alice", "123456", "Password Reset", 10);
+
+        verify(brevoEmailClient).sendHtml(
+                eq("user@example.com"), eq("Alice"),
+                eq("Focotech Verification Code: 123456"), contains("123456"));
+        verifyNoInteractions(mailSender);
     }
 
     private static String htmlOf(Part part) throws Exception {

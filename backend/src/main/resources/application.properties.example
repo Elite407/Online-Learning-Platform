@@ -43,6 +43,27 @@ app.upload.dir=uploads
 # CORS Configuration (optional, defaults to localhost:* and 127.0.0.1:*)
 app.cors.allowed-origins=${FRONTEND_URL:}
 
+# Google Identity Services. The same Web client ID must be configured as
+# VITE_GOOGLE_CLIENT_ID in the frontend deployment.
+app.google.client-id=${GOOGLE_CLIENT_ID:}
+
+# SMTP delivery for email OTPs and account-recovery messages.
+# Render free services block SMTP ports. Prefer the Brevo HTTPS API there;
+# keep SMTP configured only for local development or paid Render services.
+app.mail.brevo-api-key=${BREVO_API_KEY:}
+app.mail.from-address=${MAIL_FROM_ADDRESS:}
+app.mail.from-name=${MAIL_FROM_NAME:Focotech}
+spring.mail.host=${SMTP_HOST:}
+spring.mail.port=${SMTP_PORT:587}
+spring.mail.username=${SMTP_USERNAME:}
+spring.mail.password=${SMTP_PASSWORD:}
+spring.mail.properties.mail.smtp.auth=${SMTP_AUTH:true}
+spring.mail.properties.mail.smtp.starttls.enable=${SMTP_STARTTLS_ENABLE:true}
+spring.mail.properties.mail.smtp.starttls.required=${SMTP_STARTTLS_REQUIRED:true}
+spring.mail.properties.mail.smtp.connectiontimeout=${SMTP_CONNECTION_TIMEOUT_MS:10000}
+spring.mail.properties.mail.smtp.timeout=${SMTP_READ_TIMEOUT_MS:10000}
+spring.mail.properties.mail.smtp.writetimeout=${SMTP_WRITE_TIMEOUT_MS:10000}
+
 # Bounded Async Task Executor
 app.async.core-pool-size=${ASYNC_CORE_POOL_SIZE:4}
 app.async.max-pool-size=${ASYNC_MAX_POOL_SIZE:16}
@@ -52,6 +73,11 @@ app.async.await-termination-seconds=30
 
 # Email Delivery Policy (fail fast on unconfigured SMTP in production)
 app.mail.fail-on-unconfigured=${FAIL_ON_UNCONFIGURED_MAIL:false}
+
+# Supabase Auth phone OTP. Enable an SMS provider in the Supabase project and
+# use its project URL and publishable/anon key here. Never use a service-role key.
+app.supabase.url=${SUPABASE_URL:}
+app.supabase.publishable-key=${SUPABASE_PUBLISHABLE_KEY:}
 
 # User Security Identity Cache
 app.auth.cache-ttl-seconds=${AUTH_CACHE_TTL_SECONDS:180}

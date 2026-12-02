@@ -26,6 +26,34 @@ services:
         sync: false
       - key: PUBLIC_API_URL
         sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM_ADDRESS
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: "Focotech"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_AUTH
+        value: "true"
+      - key: SMTP_STARTTLS_ENABLE
+        value: "true"
+      - key: SMTP_STARTTLS_REQUIRED
+        value: "true"
+      - key: FAIL_ON_UNCONFIGURED_MAIL
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
       - key: PORT
         value: "8080"
 
@@ -45,4 +73,6 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_GOOGLE_CLIENT_ID
         sync: false
