@@ -27,6 +27,7 @@ public class InstructorPayoutService {
     @org.springframework.beans.factory.annotation.Autowired(required=false) private RoyaltyRefundService royalties;
     private final InstructorEarningRepository earningRepository;
     private final InstructorPayoutHistoryService payoutHistoryService;
+    private final InstructorPayoutAccountService payoutAccountService;
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
     private boolean payable(InstructorEarning earning) {
         if (entityManager != null) {
@@ -44,9 +45,11 @@ public class InstructorPayoutService {
     }
 
     public InstructorPayoutService(InstructorEarningRepository earningRepository,
-                                   InstructorPayoutHistoryService payoutHistoryService) {
+                                   InstructorPayoutHistoryService payoutHistoryService,
+                                   InstructorPayoutAccountService payoutAccountService) {
         this.earningRepository = earningRepository;
         this.payoutHistoryService = payoutHistoryService;
+        this.payoutAccountService = payoutAccountService;
     }
 
     /**
@@ -224,7 +227,21 @@ public class InstructorPayoutService {
     private java.util.Map<String,Object> settleEligible(User instructor,List<InstructorEarning> unpaidEarnings,com.olp.dto.BankPayoutRequest bank){
         BigDecimal gross=unpaidEarnings.stream().map(InstructorEarning::getNetInstructorEarning).reduce(BigDecimal.ZERO,BigDecimal::add);
         if(gross.signum()<=0)throw new IllegalStateException("No eligible unpaid earnings to withdraw.");
-        java.util.Map<String,Object> profile=accounts==null?null:accounts.requireVerified(instructor);
+        java.util.Map<String,Object> profile = null;
+        if (payoutAccountService != null) {
+            var verifiedAccount = payoutAccountService.findAndEnforceVerifiedAccountForPayout(instructor);
+            if (verifiedAccount.isPresent()) {
+                var acc = verifiedAccount.get();
+                profile = new java.util.LinkedHashMap<>();
+                profile.put("providerAccountToken", acc.getGatewayAccountToken());
+                profile.put("account", acc.getMaskedAccount());
+                profile.put("bankName", acc.getBankName() != null ? acc.getBankName() : "UPI (" + (acc.getUpiProvider() != null ? acc.getUpiProvider() : "VPA") + ")");
+                profile.put("ifscCode", acc.getIfscCode() != null ? acc.getIfscCode() : "UPI");
+            }
+        }
+        if (profile == null) {
+            profile = accounts == null ? null : accounts.requireVerified(instructor);
+        }
         if(profile==null && bank==null)throw new IllegalArgumentException("Bank payout destination or saved verified account is required.");
         if(profile!=null && bank!=null && (!profile.get("account").equals("•••• "+bank.accountNumber().substring(bank.accountNumber().length()-4)) || !profile.get("ifscCode").equals(bank.ifscCode())))throw new IllegalArgumentException("Withdraw to your saved verified account; update it before changing destinations.");
         String masked=profile==null?"•••• "+bank.accountNumber().substring(bank.accountNumber().length()-4):profile.get("account").toString();

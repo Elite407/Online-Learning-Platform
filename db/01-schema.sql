@@ -1683,3 +1683,123 @@ CREATE TABLE IF NOT EXISTS instructor_payouts (
     CONSTRAINT chk_instructor_payouts_status CHECK (status IN ('pending', 'successful', 'failed', 'delayed', 'held')),
     CONSTRAINT chk_instructor_payouts_amount CHECK (amount >= 0)
 );
+
+-- =========================
+-- Step 63 / FR-I50: Instructor Payout Account Details & Tax Identity (DR-PY07)
+-- =========================
+CREATE TABLE IF NOT EXISTS instructor_payout_accounts (
+    id                    SERIAL PRIMARY KEY,
+    instructor_id         INTEGER      NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    account_type          VARCHAR(10)  NOT NULL,
+    account_holder_name   VARCHAR(150) NOT NULL,
+    name_match_verified   BOOLEAN      NOT NULL DEFAULT FALSE,
+    gateway_account_token VARCHAR(120) NOT NULL,
+    masked_account        VARCHAR(60)  NOT NULL,
+    bank_name             VARCHAR(120),
+    ifsc_code             VARCHAR(20),
+    upi_provider          VARCHAR(60),
+    masked_pan            VARCHAR(20)  NOT NULL,
+    pan_hash              VARCHAR(64)  NOT NULL,
+    gstin                 VARCHAR(20),
+    tax_residency_country VARCHAR(10)  NOT NULL DEFAULT 'IN',
+    details_fingerprint   VARCHAR(64)  NOT NULL,
+    verification_status   VARCHAR(30)  NOT NULL DEFAULT 'PENDING',
+    verification_version  INTEGER      NOT NULL DEFAULT 1,
+    consent_given         BOOLEAN      NOT NULL DEFAULT FALSE,
+    consent_given_at      TIMESTAMP,
+    verified_by           INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    verified_at           TIMESTAMP,
+    rejection_reason      TEXT,
+    last_change_reason    TEXT,
+    created_at            TIMESTAMP    NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMP    NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_payout_account_type CHECK (account_type IN ('BANK', 'UPI')),
+    CONSTRAINT chk_payout_account_status CHECK (verification_status IN ('PENDING', 'VERIFIED', 'REJECTED', 'REVERIFICATION_REQUIRED')),
+    CONSTRAINT chk_payout_account_version CHECK (verification_version >= 1)
+);
+
+-- =========================
+-- Step 64 / FR-I72: Immutable Instructor Payout & TDS Statements (FR-A25, DR-PY06)
+-- =========================
+CREATE TABLE IF NOT EXISTS instructor_payout_statements (
+    id                           SERIAL PRIMARY KEY,
+    statement_number             VARCHAR(80)    NOT NULL UNIQUE,
+    statement_series_key         VARCHAR(64)    NOT NULL,
+    version_number               INTEGER        NOT NULL DEFAULT 1,
+    instructor_id                INTEGER        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    period_type                  VARCHAR(20)    NOT NULL DEFAULT 'MONTHLY',
+    period_label                 VARCHAR(60)    NOT NULL,
+    period_start                 TIMESTAMP      NOT NULL,
+    period_end                   TIMESTAMP      NOT NULL,
+    currency                     VARCHAR(10)    NOT NULL DEFAULT 'INR',
+    gross_sales                  NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    refunds_amount               NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    net_sales                    NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    commission_rate              NUMERIC(6, 4)  NOT NULL DEFAULT 0.0000,
+    base_commission              NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    commission_gst_rate          NUMERIC(6, 4)  NOT NULL DEFAULT 0.0000,
+    commission_gst_amount        NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    total_commission             NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    gross_royalty                NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    tds_rate                     NUMERIC(6, 4)  NOT NULL DEFAULT 0.0000,
+    tds_amount                   NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    adjustment_amount            NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    net_payable_amount           NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    confirmed_transactions_count INTEGER        NOT NULL DEFAULT 0,
+    payouts_count                INTEGER        NOT NULL DEFAULT 0,
+    paid_out_in_period           NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    masked_pan                   VARCHAR(20),
+    masked_payout_account        VARCHAR(60),
+    line_items_json              TEXT,
+    status                       VARCHAR(20)    NOT NULL DEFAULT 'ISSUED',
+    is_latest                    BOOLEAN        NOT NULL DEFAULT TRUE,
+    supersedes_statement_id      INTEGER        REFERENCES instructor_payout_statements(id) ON DELETE SET NULL,
+    correction_reason            TEXT,
+    sha256_digest                VARCHAR(64)    NOT NULL,
+    issued_by                    INTEGER        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    issued_at                    TIMESTAMP      NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_payout_statement_series_version UNIQUE (statement_series_key, version_number),
+    CONSTRAINT chk_payout_statement_status CHECK (status IN ('ISSUED', 'SUPERSEDED')),
+    CONSTRAINT chk_payout_statement_version CHECK (version_number >= 1)
+);
+
+CREATE OR REPLACE FUNCTION protect_issued_payout_statements() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' OR TG_OP = 'TRUNCATE' THEN
+        RAISE EXCEPTION 'Issued payout statements are immutable and cannot be deleted (DR-PY06)';
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        -- Only allow marking an ISSUED statement as SUPERSEDED (status & is_latest); all financial fields are immutable.
+        IF NEW.statement_number IS DISTINCT FROM OLD.statement_number
+            OR NEW.statement_series_key IS DISTINCT FROM OLD.statement_series_key
+            OR NEW.version_number IS DISTINCT FROM OLD.version_number
+            OR NEW.instructor_id IS DISTINCT FROM OLD.instructor_id
+            OR NEW.period_start IS DISTINCT FROM OLD.period_start
+            OR NEW.period_end IS DISTINCT FROM OLD.period_end
+            OR NEW.gross_sales IS DISTINCT FROM OLD.gross_sales
+            OR NEW.refunds_amount IS DISTINCT FROM OLD.refunds_amount
+            OR NEW.net_sales IS DISTINCT FROM OLD.net_sales
+            OR NEW.commission_rate IS DISTINCT FROM OLD.commission_rate
+            OR NEW.total_commission IS DISTINCT FROM OLD.total_commission
+            OR NEW.tds_rate IS DISTINCT FROM OLD.tds_rate
+            OR NEW.tds_amount IS DISTINCT FROM OLD.tds_amount
+            OR NEW.adjustment_amount IS DISTINCT FROM OLD.adjustment_amount
+            OR NEW.net_payable_amount IS DISTINCT FROM OLD.net_payable_amount
+            OR NEW.line_items_json IS DISTINCT FROM OLD.line_items_json
+            OR NEW.sha256_digest IS DISTINCT FROM OLD.sha256_digest THEN
+            RAISE EXCEPTION 'Issued payout statement financial figures are immutable; create a correction version instead (DR-PY06)';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_payout_statements_row ON instructor_payout_statements;
+CREATE TRIGGER trg_protect_payout_statements_row
+    BEFORE UPDATE OR DELETE ON instructor_payout_statements
+    FOR EACH ROW EXECUTE FUNCTION protect_issued_payout_statements();
+
+DROP TRIGGER IF EXISTS trg_protect_payout_statements_truncate ON instructor_payout_statements;
+CREATE TRIGGER trg_protect_payout_statements_truncate
+    BEFORE TRUNCATE ON instructor_payout_statements
+    FOR EACH STATEMENT EXECUTE FUNCTION protect_issued_payout_statements();

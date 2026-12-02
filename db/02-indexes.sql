@@ -377,3 +377,13 @@ CREATE INDEX IF NOT EXISTS idx_instructor_payouts_dispute_active
     ON instructor_payouts (dispute_active) WHERE dispute_active = TRUE;
 CREATE INDEX IF NOT EXISTS idx_instructor_earnings_instructor_status
     ON instructor_earnings (instructor_id, payout_status, created_at DESC);
+
+-- Step 63 / FR-I50: Instructor Payout Account Verification Indexes
+CREATE INDEX IF NOT EXISTS idx_instructor_payout_accounts_status
+    ON instructor_payout_accounts (verification_status, updated_at ASC);
+
+-- Step 64 / FR-I72: Immutable Instructor Payout & TDS Statements Indexes
+CREATE INDEX IF NOT EXISTS idx_payout_statements_instructor_period
+    ON instructor_payout_statements (instructor_id, period_start DESC, version_number DESC);
+CREATE INDEX IF NOT EXISTS idx_payout_statements_series_latest
+    ON instructor_payout_statements (statement_series_key, is_latest);
