@@ -63,6 +63,7 @@ class PaymentServiceTest {
 
         course = new Course(instructor, "Cloud Native Microservices", "Deep dive into Docker & K8s", CourseStatus.PUBLISHED);
         course.setId(1);
+        course.setPrice(new BigDecimal("499.00"));
     }
 
     @Test

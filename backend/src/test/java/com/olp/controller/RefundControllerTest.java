@@ -3,6 +3,7 @@ package com.olp.controller;
 import com.olp.dto.RefundRequest;
 import com.olp.dto.RefundResponse;
 import com.olp.entity.User;
+import com.olp.service.ExceptionalRefundService;
 import com.olp.service.RefundService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,6 +32,9 @@ class RefundControllerTest {
     @Mock
     private RefundService refundService;
 
+    @Mock
+    private ExceptionalRefundService exceptionalRefundService;
+
     @InjectMocks
     private RefundController refundController;
 
@@ -55,7 +59,7 @@ class RefundControllerTest {
                 new BigDecimal("499.00"), "processed", "Reason", true, LocalDateTime.now()
         );
 
-        when(refundService.processRefund(eq(student), any(RefundRequest.class))).thenReturn(expected);
+        when(exceptionalRefundService.submit(eq(student), any(RefundRequest.class))).thenReturn(expected);
 
         ResponseEntity<RefundResponse> response = refundController.initiateRefund(student, request);
 
