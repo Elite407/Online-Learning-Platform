@@ -7,5 +7,7 @@ public enum ExamAttemptReviewStatus {
     NONE,
     PENDING,
     CLEARED,
-    ESCALATED
+    ESCALATED,
+    /** ADM-043 (FR-A19): Attempt nullified by admin due to confirmed malpractice. */
+    INVALIDATED
 }

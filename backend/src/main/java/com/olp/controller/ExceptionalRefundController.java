@@ -5,6 +5,7 @@ import com.olp.dto.RefundRequest;
 import com.olp.entity.User;
 import com.olp.service.ExceptionalRefundService;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,7 +31,9 @@ public class ExceptionalRefundController {
         return service.list(user);
     }
 
+    /** ADM-045: Enforce admin / MANAGE_FINANCE RBAC on exceptional refund queue & decision endpoints. */
     @GetMapping("/queue")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public RefundQueueResponse queue(@AuthenticationPrincipal User user,
                                      @RequestParam(defaultValue = "pending") String status,
                                      @RequestParam(defaultValue = "") String search,
@@ -40,6 +43,7 @@ public class ExceptionalRefundController {
     }
 
     @PostMapping("/{id}/decision")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public Map<String, Object> decide(@AuthenticationPrincipal User user,
                                       @PathVariable String id,
                                       @RequestBody(required = false) Map<String, String> body) {
