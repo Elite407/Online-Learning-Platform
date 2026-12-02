@@ -11,6 +11,14 @@ from flask import Flask, request, jsonify
 from context_pyramid import ContextPyramid
 from synthesizer import LectureSynthesizer
 from rag_service import extract_text_from_pdf, answer_with_rag
+from embeddings_rag import semantic_search_chunks
+from transcript_loader import fetch_youtube_transcript, group_transcript_chunks
+from adaptive_ai import (
+    auto_tag_question,
+    explain_adaptive_mistake,
+    generate_adaptive_question,
+    compute_tag_cooccurrence,
+)
 
 app = Flask(__name__)
 synthesizer = LectureSynthesizer()
@@ -88,6 +96,70 @@ def ask_with_pdf():
         course_title=course_title,
     )
     return jsonify(result), 200
+
+
+@app.route("/search/semantic", methods=["POST"])
+def semantic_lecture_search():
+    data = request.get_json(force=True, silent=True) or {}
+    query = (data.get("query") or "").strip()
+    if not query:
+        return jsonify({"error": "Missing required field: query"}), 400
+
+    chunks = data.get("chunks") or []
+    video_id = data.get("videoId")
+    lecture_title = data.get("lectureTitle") or "Course Lecture"
+    if not chunks and video_id:
+        chunks = group_transcript_chunks(fetch_youtube_transcript(video_id, lecture_title), window_size=8)
+
+    top_k = int(data.get("topK") or 5)
+    results = semantic_search_chunks(query, chunks, top_k=top_k)
+    return jsonify({"query": query, "results": results}), 200
+
+
+@app.route("/adaptive/auto-tag", methods=["POST"])
+def adaptive_auto_tag():
+    data = request.get_json(force=True, silent=True) or {}
+    question_text = (data.get("questionText") or "").strip()
+    available = data.get("availableSubtopics") or []
+    if not question_text:
+        return jsonify({"error": "Missing required field: questionText"}), 400
+    suggestions = auto_tag_question(question_text, available)
+    return jsonify({"suggestions": suggestions}), 200
+
+
+@app.route("/adaptive/explain-mistake", methods=["POST"])
+def adaptive_explain_mistake():
+    data = request.get_json(force=True, silent=True) or {}
+    question_text = (data.get("questionText") or "").strip()
+    if not question_text:
+        return jsonify({"error": "Missing required field: questionText"}), 400
+    res = explain_adaptive_mistake(
+        question_text=question_text,
+        submitted_answer=data.get("submittedAnswer") or "",
+        correct_answer=data.get("correctAnswer") or "",
+        video_id=data.get("videoId"),
+        lecture_title=data.get("lectureTitle") or "Course Lecture",
+        transcript_text=data.get("transcriptText"),
+    )
+    return jsonify(res), 200
+
+
+@app.route("/adaptive/generate-question", methods=["POST"])
+def adaptive_generate_question():
+    data = request.get_json(force=True, silent=True) or {}
+    target_subtopics = data.get("targetSubtopics") or []
+    course_title = data.get("courseTitle") or "Course"
+    difficulty = data.get("difficulty") or "MEDIUM"
+    generated = generate_adaptive_question(target_subtopics, course_title, difficulty)
+    return jsonify(generated), 200
+
+
+@app.route("/adaptive/cooccurrence", methods=["POST"])
+def adaptive_cooccurrence():
+    data = request.get_json(force=True, silent=True) or {}
+    tag_sets = data.get("tagSets") or []
+    pairs = compute_tag_cooccurrence(tag_sets)
+    return jsonify({"pairs": pairs}), 200
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
