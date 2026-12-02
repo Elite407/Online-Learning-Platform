@@ -299,4 +299,111 @@ class GradingResultVersioningServiceTest {
         assertEquals("Dispute 1", history.get(0).getJustification());
         assertEquals("Dispute 2", history.get(1).getJustification());
     }
+
+    @Test
+    @DisplayName("Kills remaining mutants in answer/attempt overrides, validation, publish & resolveUser")
+    void testOverridesValidationPublishHistoryAndResolveUser_KillsMutants() {
+        // resolveUser variants
+        assertThrows(InvalidCredentialsException.class, () -> versioningService.resolveUser(null));
+        org.springframework.security.core.Authentication emailAuth =
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("smith@olp.com", "pw");
+        when(userRepository.findByEmail("smith@olp.com")).thenReturn(Optional.of(instructor));
+        assertSame(instructor, versioningService.resolveUser(emailAuth));
+
+        when(userRepository.findByEmail("missing@olp.com")).thenReturn(Optional.empty());
+        assertThrows(InvalidCredentialsException.class, () -> versioningService.resolveUser(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("missing@olp.com", "pw")));
+
+        // Null / boundary checks for overrideAnswerGrade
+        assertThrows(InvalidCredentialsException.class,
+                () -> versioningService.overrideAnswerGrade(null, 500, new GradeOverrideRequest(BigDecimal.ONE, "j")));
+        assertThrows(AccessDeniedException.class,
+                () -> versioningService.overrideAnswerGrade(student, 500, new GradeOverrideRequest(BigDecimal.ONE, "j")));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAnswerGrade(instructor, null, new GradeOverrideRequest(BigDecimal.ONE, "j")));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAnswerGrade(instructor, 500, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAnswerGrade(instructor, 500, new GradeOverrideRequest(BigDecimal.ONE, "   ")));
+
+        when(quizAttemptAnswerRepository.findByIdWithDetails(500)).thenReturn(Optional.of(answer));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAnswerGrade(instructor, 500, new GradeOverrideRequest(null, "valid")));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAnswerGrade(instructor, 500, new GradeOverrideRequest(BigDecimal.valueOf(-1), "valid")));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAnswerGrade(instructor, 500, new GradeOverrideRequest(BigDecimal.valueOf(25), "valid")));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAnswerGrade(instructor, 500, new GradeOverrideRequest(BigDecimal.valueOf(10.0), "valid")));
+
+        // Override with publish=true -> status PUBLISHED, triggers recalculateAttemptScore
+        Question q2 = new Question(course, instructor, "Q2", QuestionType.DESCRIPTIVE,
+                null, null, BigDecimal.valueOf(20.0), BigDecimal.ZERO, BigDecimal.ZERO, "Rubric", true);
+        q2.setId(401);
+        QuizAttemptAnswer answer2 = new QuizAttemptAnswer(attempt, q2, "Other",
+                BigDecimal.valueOf(5.0), BigDecimal.valueOf(20.0), EvaluationStatus.CORRECT, "fb", LocalDateTime.now());
+        answer2.setId(501);
+        when(quizAttemptAnswerRepository.findByAttemptId(300)).thenReturn(List.of(answer, answer2));
+        when(gradingResultVersionRepository.countByAnswerId(500)).thenReturn(0);
+
+        GradeOverrideRequest pubReq = new GradeOverrideRequest(BigDecimal.valueOf(20.0), "Full marks", true);
+        GradeOverrideResponse ansRes = versioningService.overrideAnswerGrade(instructor, 500, pubReq);
+        assertEquals(1, ansRes.getVersionNumber());
+        assertEquals(300, ansRes.getAttemptId());
+        assertEquals(500, ansRes.getAnswerId());
+        assertEquals(400, ansRes.getQuestionId());
+        assertEquals(100, ansRes.getStudentId());
+        assertEquals("Alice", ansRes.getStudentName());
+        assertEquals("PUBLISHED", ansRes.getStatusAfter());
+        assertEquals(new BigDecimal("25.0"), ansRes.getAttemptTotalMarks());
+        assertTrue(Boolean.TRUE.equals(attempt.getIsPublished()));
+        assertTrue(Boolean.TRUE.equals(answer.getIsOverridden()));
+        assertSame(instructor, answer.getGrader());
+
+        // When one answer requires manual grading, attempt remains unpublished after answer override
+        attempt.setIsPublished(false);
+        answer2.setEvaluationStatus(EvaluationStatus.MANUAL_GRADING_REQUIRED);
+        answer2.setAwardedMarks(null);
+        when(gradingResultVersionRepository.countByAnswerId(500)).thenReturn(1);
+        versioningService.overrideAnswerGrade(instructor, 500,
+                new GradeOverrideRequest(BigDecimal.valueOf(19.0), "Adjust down", true));
+        assertFalse(Boolean.TRUE.equals(attempt.getIsPublished()));
+        assertEquals(new BigDecimal("19.0"), attempt.getObtainedMarks());
+
+        // Attempt-level override with publish=true & validation checks
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAttemptGrade(instructor, null, new GradeOverrideRequest(BigDecimal.ONE, "j")));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAttemptGrade(instructor, 300, null));
+        when(quizAttemptRepository.findById(300)).thenReturn(Optional.of(attempt));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAttemptGrade(instructor, 300, new GradeOverrideRequest(new BigDecimal("19.0"), "same")));
+        assertThrows(IllegalArgumentException.class,
+                () -> versioningService.overrideAttemptGrade(instructor, 300, new GradeOverrideRequest(BigDecimal.valueOf(-1), "neg")));
+        when(gradingResultVersionRepository.countByAttemptIdAndAnswerIsNull(300)).thenReturn(0);
+
+        GradeOverrideResponse attRes = versioningService.overrideAttemptGrade(
+                instructor, 300, new GradeOverrideRequest(BigDecimal.valueOf(85.0), "Bonus curve", true));
+        assertEquals(1, attRes.getVersionNumber());
+        assertEquals(new BigDecimal("85.0"), attempt.getObtainedMarks());
+        assertTrue(attempt.getIsPublished());
+        assertTrue(attempt.getIsOverridden());
+        assertSame(instructor, attempt.getGrader());
+        assertEquals("SUBMITTED", attRes.getStatusAfter());
+
+        // History methods for attempt & null checks
+        assertThrows(IllegalArgumentException.class, () -> versioningService.getAnswerVersionHistory(instructor, null));
+        assertThrows(IllegalArgumentException.class, () -> versioningService.getAttemptVersionHistory(instructor, null));
+        GradingResultVersion attVersion = new GradingResultVersion(
+                attempt, null, 1, BigDecimal.valueOf(25.0), BigDecimal.valueOf(85.0), BigDecimal.valueOf(100.0),
+                "Bonus curve", instructor, "PUBLISHED", "PUBLISHED", LocalDateTime.now());
+        attVersion.setId(900);
+        when(gradingResultVersionRepository.findByAttemptIdOrderByVersionNumberAsc(300)).thenReturn(List.of(attVersion));
+        List<GradingResultVersionResponse> attHistory = versioningService.getAttemptVersionHistory(instructor, 300);
+        assertEquals(1, attHistory.size());
+        assertEquals(900, attHistory.get(0).getVersionId());
+        assertEquals(300, attHistory.get(0).getAttemptId());
+        assertEquals(10, attHistory.get(0).getInstructorId());
+        assertEquals("Prof. Smith", attHistory.get(0).getInstructorName());
+    }
 }

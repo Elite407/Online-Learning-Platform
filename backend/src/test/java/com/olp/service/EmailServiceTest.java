@@ -10,11 +10,15 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import java.math.BigDecimal;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -252,5 +256,148 @@ class EmailServiceTest {
 
         assertThrows(com.olp.exception.MailDeliveryException.class,
                 () -> emailService.sendPasswordResetLinkEmail("user@example.com", "Alice", "http://reset", 15));
+    }
+
+    @Test
+    void testPaymentAndRefundEmails_VerifyMimeContentAttachmentsAndFallbacks() throws Exception {
+        MimeMessage msg = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(msg);
+
+        emailService.sendPaymentSuccessEmail("stu@olp.test", "Sam", "Java Course",
+                "ORD-1", "TXN-1", "INV-1", new BigDecimal("1180.00"), "https://olp.test/inv/1");
+
+        String body = htmlOf(msg);
+        assertTrue(body.contains("INV-1"));
+        assertTrue(body.contains("TXN-1"));
+        assertTrue(body.contains("1180.00"));
+        assertTrue(body.contains("Java Course"));
+        assertEquals(2, ((Multipart) msg.getContent()).getCount());
+        verify(mailSender).send(msg);
+
+        // Standalone attachment generated when invoiceHtml is null; blank invoiceUrl & fallback invoiceNumber
+        MimeMessage msg2 = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(msg2);
+        emailService.sendPaymentSuccessEmail("stu@olp.test", "", "Zero Course",
+                "ORD-2", null, null, null, "", null);
+        assertTrue(htmlOf(msg2).contains("ORD-2"));
+
+        // Payment failed email + blank sender short-circuit
+        MimeMessage failMsg = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(failMsg);
+        emailService.sendPaymentFailedEmail("stu@olp.test", "Sam", "Java Course", "ORD-3", "");
+        String failBody = htmlOf(failMsg);
+        assertTrue(failBody.contains("ORD-3"));
+        assertTrue(failBody.contains("Payment authorization was not completed."));
+
+        // Refund confirmation + attachment + blank sender no-op
+        MimeMessage refMsg = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(refMsg);
+        emailService.sendRefundConfirmationEmail("stu@olp.test", "Sam", "Java Course",
+                "ORD-4", "RFND-4", new BigDecimal("500.00"), "Duplicate charge");
+        String refBody = htmlOf(refMsg);
+        assertTrue(refBody.contains("RFND-4"));
+        assertTrue(refBody.contains("500.00"));
+        assertTrue(refBody.contains("Duplicate charge"));
+
+        // Refund decision (approved vs rejected vs null sender)
+        MimeMessage decMsg = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(decMsg);
+        emailService.sendRefundDecisionEmail("stu@olp.test", "Sam", "Java Course",
+                "ORD-5", "APPROVED", "Valid request", new BigDecimal("299.00"));
+        assertTrue(decMsg.getSubject().contains("APPROVED"));
+        assertTrue(htmlOf(decMsg).contains("Valid request"));
+
+        ReflectionTestUtils.setField(emailService, "senderEmail", "");
+        emailService.sendPaymentSuccessEmail("stu@olp.test", "Sam", "C", "O", "T", "I", BigDecimal.TEN, null);
+        emailService.sendPaymentFailedEmail("stu@olp.test", "Sam", "C", "O", "reason");
+        emailService.sendRefundConfirmationEmail("stu@olp.test", "Sam", "C", "O", "R", BigDecimal.TEN, null);
+        emailService.sendRefundDecisionEmail("stu@olp.test", "Sam", "C", "O", "REJECTED", null, null);
+        verify(mailSender, times(5)).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void testNotificationAdminInstructorCourseAndVideoEmails_CoverAllBranchesAndErrorResilience() throws Exception {
+        // Blank recipient or blank sender short-circuit
+        emailService.sendNotificationEmail("  ", "Sam", "INFO", "Hi", "Msg", null);
+        emailService.sendAccountCreatedEmail(null, "Sam", "STUDENT", "tmp");
+        emailService.sendCourseInstructorChangeEmail("", "Ada", "Course", "ADDED", "Details");
+        emailService.sendInstructorApprovalEmail(null, "Ada", true);
+        emailService.sendCourseReviewDecisionEmail(" ", "Ada", "Course", "APPROVED", null);
+        verify(mailSender, never()).send(any(MimeMessage.class));
+
+        MimeMessage notifMsg = new MimeMessage((Session) null);
+        MimeMessage acctMsg = new MimeMessage((Session) null);
+        MimeMessage instChangeMsg = new MimeMessage((Session) null);
+        MimeMessage approveMsg = new MimeMessage((Session) null);
+        MimeMessage rejectMsg = new MimeMessage((Session) null);
+        MimeMessage reviewChangesMsg = new MimeMessage((Session) null);
+        MimeMessage reviewRejectedMsg = new MimeMessage((Session) null);
+        MimeMessage videoReadyMsg = new MimeMessage((Session) null);
+        MimeMessage videoFailMsg = new MimeMessage((Session) null);
+        MimeMessage subMsg = new MimeMessage((Session) null);
+
+        when(mailSender.createMimeMessage()).thenReturn(
+                notifMsg, acctMsg, instChangeMsg, approveMsg, rejectMsg,
+                reviewChangesMsg, reviewRejectedMsg, videoReadyMsg, videoFailMsg, subMsg
+        );
+
+        emailService.sendNotificationEmail("u@olp.test", "Sam", "alert", "Deadline", "Due <tomorrow>", "/tasks/1");
+        assertTrue(notifMsg.getSubject().contains("[ALERT]"));
+        assertTrue(htmlOf(notifMsg).contains("Due &lt;tomorrow&gt;"));
+        assertTrue(htmlOf(notifMsg).contains("/tasks/1"));
+
+        emailService.sendAccountCreatedEmail("u@olp.test", "Sam", "INSTRUCTOR", "Tmp@123");
+        assertTrue(acctMsg.getSubject().contains("instructor"));
+        assertTrue(htmlOf(acctMsg).contains("Tmp@123"));
+
+        emailService.sendCourseInstructorChangeEmail("ada@olp.test", "Ada", "Compilers", "assigned", null);
+        assertTrue(instChangeMsg.getSubject().contains("ASSIGNED"));
+        assertTrue(htmlOf(instChangeMsg).contains("Your instructor assignment has been updated."));
+
+        emailService.sendInstructorApprovalEmail("ada@olp.test", "Ada", true);
+        assertTrue(approveMsg.getSubject().contains("Approved"));
+        emailService.sendInstructorApprovalEmail("bob@olp.test", null, false);
+        assertTrue(rejectMsg.getSubject().contains("Rejected"));
+
+        emailService.sendCourseReviewDecisionEmail("ada@olp.test", "Ada", "Compilers", "CHANGES_REQUESTED", "Add syllabus");
+        assertTrue(reviewChangesMsg.getSubject().contains("Changes Requested"));
+        assertTrue(htmlOf(reviewChangesMsg).contains("Add syllabus"));
+
+        emailService.sendCourseReviewDecisionEmail("ada@olp.test", "Ada", "Compilers", "REJECTED", "");
+        assertTrue(reviewRejectedMsg.getSubject().contains("Rejected"));
+
+        emailService.sendVideoProcessingStatusEmail("ada@olp.test", "Ada", "lec1.mp4", "Intro", "READY", null);
+        assertTrue(videoReadyMsg.getSubject().contains("Video Ready"));
+
+        emailService.sendVideoProcessingStatusEmail("ada@olp.test", null, "lec2.mp4", null, "FAILED", "Corrupt stream");
+        assertTrue(videoFailMsg.getSubject().contains("processing failed"));
+        assertTrue(htmlOf(videoFailMsg).contains("Corrupt stream"));
+
+        emailService.sendSubscriptionConfirmationEmail("u@olp.test", "Sam", "Systems", "Pro Annual",
+                2, new BigDecimal("299.00"), new BigDecimal("598.00"), "2027-01-15T00:00:00", "Visa 4242", "SUB-9");
+        String subBody = htmlOf(subMsg);
+        assertTrue(subMsg.getSubject().contains("Pro Annual"));
+        assertTrue(subBody.contains("2 Months"));
+        assertTrue(subBody.contains("2027-01-15"));
+        assertTrue(subBody.contains("SUB-9"));
+
+        verify(mailSender, times(10)).send(any(MimeMessage.class));
+
+        // Ensure SMTP exceptions are swallowed gracefully across best-effort notification methods
+        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+        doThrow(new MailSendException("SMTP down")).when(mailSender).send(any(MimeMessage.class));
+        assertDoesNotThrow(() -> emailService.sendNotificationEmail("u@olp.test", null, null, null, null, null));
+        assertDoesNotThrow(() -> emailService.sendAccountCreatedEmail("u@olp.test", null, null, "pwd"));
+        assertDoesNotThrow(() -> emailService.sendCourseInstructorChangeEmail("u@olp.test", null, null, null, "x"));
+        assertDoesNotThrow(() -> emailService.sendInstructorApprovalEmail("u@olp.test", "Ada", true));
+        assertDoesNotThrow(() -> emailService.sendCourseReviewDecisionEmail("u@olp.test", "Ada", "C", "PUBLISHED", "ok"));
+        assertDoesNotThrow(() -> emailService.sendVideoProcessingStatusEmail("u@olp.test", "Ada", "v.mp4", "L", "READY", null));
+        assertDoesNotThrow(() -> emailService.sendSubscriptionConfirmationEmail("u@olp.test", null, "C", null, 1, null, null, null, null, null));
+
+        // Blank sender checks for video/subscription and association decision
+        ReflectionTestUtils.setField(emailService, "senderEmail", "");
+        emailService.sendVideoProcessingStatusEmail("u@olp.test", "Ada", "v.mp4", "L", "READY", null);
+        emailService.sendSubscriptionConfirmationEmail("u@olp.test", "Sam", "C", "M", 1, BigDecimal.TEN, BigDecimal.TEN, "2026-12-01", "UPI", "SUB-1");
+        assertTrue(emailService.isSmtpConfigured() == false);
     }
 }

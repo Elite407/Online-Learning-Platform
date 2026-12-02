@@ -4,7 +4,9 @@ import com.olp.dto.CertificateResponse;
 import com.olp.dto.CompletionEvaluationResult;
 import com.olp.dto.CourseCompletionCriteriaRequest;
 import com.olp.dto.CourseCompletionCriteriaResponse;
+import com.olp.dto.PageResponse;
 import com.olp.entity.*;
+import com.olp.exception.ResourceNotFoundException;
 import com.olp.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -398,6 +400,101 @@ class CourseCompletionServiceTest {
             verify(certificateRepository).save(any(Certificate.class));
             verify(courseAuditService).recordAudit(eq(course), eq(student), eq("CERTIFICATE_ISSUED"), anyString(),
                     anyMap(), anyMap());
+        }
+    }
+
+    @Nested
+    @DisplayName("4. Queries, Student Endpoints, Quizzes & Certificate Verification")
+    class QueriesAndExtendedEvaluationTests {
+
+        @Test
+        void testGetCompletionCriteria_DefaultsAndValidation() {
+            assertThrows(IllegalArgumentException.class, () -> service.getCompletionCriteria(null, owner));
+
+            Course deleted = new Course(owner, "Deleted", "d", CourseStatus.DRAFT);
+            deleted.setId(404);
+            deleted.setDeleted(true);
+            when(courseRepository.findById(404)).thenReturn(Optional.of(deleted));
+            assertThrows(ResourceNotFoundException.class, () -> service.getCompletionCriteria(404, owner));
+
+            when(completionCriteriaRepository.findByCourseId(100)).thenReturn(Optional.empty());
+            when(certificateRepository.countByCourseId(100)).thenReturn(2L);
+            CourseCompletionCriteriaResponse def = service.getCompletionCriteria(100, owner);
+            assertEquals(100, def.getCourseId());
+            assertTrue(def.isLocked());
+        }
+
+        @Test
+        void testEvaluateQuizzes_PercentageMandatoryAndRequireAllBranches() {
+            CourseCompletionCriteria criteria = new CourseCompletionCriteria(course);
+            criteria.setMinLessonCompletionPercentage(BigDecimal.ZERO);
+            criteria.setRequireAllQuizzesPassed(true);
+            criteria.setMinQuizPassingMarks(new BigDecimal("60.0"));
+            criteria.setMinQuizPassingPercentage(new BigDecimal("80.0"));
+            criteria.setMandatoryQuizIds("301");
+            when(completionCriteriaRepository.findByCourseId(100)).thenReturn(Optional.of(criteria));
+            when(lectureProgressRepository.countCompletedByStudentIdAndLectureIds(eq(10), anyCollection()))
+                    .thenReturn(2L);
+
+            QuizAttempt lowAttempt = new QuizAttempt(quiz1, student, 1, LocalDateTime.now(), LocalDateTime.now().plusHours(1));
+            lowAttempt.setStatus(QuizAttemptStatus.SUBMITTED);
+            lowAttempt.setObtainedMarks(new BigDecimal("50.0"));
+            when(quizAttemptRepository.findByQuizIdAndStudentIdAndStatusOrderByAttemptNumberDesc(301, 10, QuizAttemptStatus.SUBMITTED))
+                    .thenReturn(List.of(lowAttempt));
+
+            CompletionEvaluationResult res = service.evaluate(student, course);
+            assertFalse(res.isEligible());
+            assertFalse(res.isQuizCriteriaSatisfied());
+            assertFalse(res.isMandatoryQuizzesSatisfied());
+            assertEquals(1, res.getTotalQuizzes());
+            assertEquals(0, res.getPassedQuizzes());
+            assertTrue(res.getMissingMandatoryQuizIds().contains(301));
+            assertTrue(res.getUnmetCriteriaReasons().stream().anyMatch(r -> r.contains("percentage")));
+
+            // Empty quizzes case -> automatically satisfied
+            when(quizRepository.findByCourseIdAndStatusOrderByCreatedAtDesc(100, QuizStatus.PUBLISHED)).thenReturn(List.of());
+            criteria.setMandatoryQuizIds(null);
+            CompletionEvaluationResult emptyQuizRes = service.evaluate(student, course);
+            assertEquals(0, emptyQuizRes.getTotalQuizzes());
+            assertTrue(emptyQuizRes.isQuizCriteriaSatisfied());
+            assertTrue(emptyQuizRes.isMandatoryQuizzesSatisfied());
+        }
+
+        @Test
+        void testStudentCertificatesIssuedListingsAndVerifyCode() {
+            assertThrows(IllegalArgumentException.class, () -> service.verifyCertificate(" "));
+            when(certificateRepository.findByCertificateCode("MISSING")).thenReturn(Optional.empty());
+            assertThrows(ResourceNotFoundException.class, () -> service.verifyCertificate("MISSING"));
+
+            Certificate cert = new Certificate();
+            cert.setId(90);
+            cert.setStudent(student);
+            cert.setCourse(course);
+            cert.setCertificateCode("OLP-100-10-XYZ");
+            when(certificateRepository.findByCertificateCode("OLP-100-10-XYZ")).thenReturn(Optional.of(cert));
+            assertEquals("OLP-100-10-XYZ", service.verifyCertificate("OLP-100-10-XYZ").getCertificateCode());
+
+            // Student endpoints
+            assertEquals(100, service.getStudentCompletionStatus(student, 100).getCourseId());
+            when(certificateRepository.findByStudentId(10)).thenReturn(List.of(cert));
+            assertEquals(1, service.getStudentCertificates(student).size());
+            when(certificateRepository.findById(90)).thenReturn(Optional.of(cert));
+            assertEquals(90, service.getStudentCertificate(student, 90).getId());
+            User other = new User("Other", "o@olp.com", "h", "student", "active");
+            other.setId(99);
+            assertThrows(AccessDeniedException.class, () -> service.getStudentCertificate(other, 90));
+
+            // Instructor issued list & paginated endpoint
+            when(courseRepository.findByInstructorIdOrderByIdAsc(1)).thenReturn(List.of(course));
+            when(certificateRepository.findIssuedCertificatesList(eq(Set.of(100)), any(), any())).thenReturn(List.of(cert));
+            assertEquals(1, service.getIssuedCertificatesList(owner, null, "2026-11-01", "2026-11-30").size());
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.getIssuedCertificatesList(owner, 100, "2026-11-30", "2026-11-01"));
+
+            org.springframework.data.domain.Page<Certificate> certPage =
+                    new org.springframework.data.domain.PageImpl<>(List.of(cert));
+            when(certificateRepository.findIssuedCertificates(eq(Set.of(100)), any(), any(), any())).thenReturn(certPage);
+            assertEquals(1, service.getIssuedCertificates(owner, 100, null, null, 0, 10).getContent().size());
         }
     }
 }

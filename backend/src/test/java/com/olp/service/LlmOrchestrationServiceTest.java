@@ -1,8 +1,10 @@
 package com.olp.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.olp.dto.AiSynthesisRequest;
 import com.olp.dto.AiSynthesisResponse;
+import com.olp.dto.RagAskResponse;
 import com.olp.entity.AiLectureSynthesis;
 import com.olp.entity.Lesson;
 import com.olp.repository.AiLectureSynthesisRepository;
@@ -14,12 +16,19 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -123,5 +132,114 @@ class LlmOrchestrationServiceTest {
         assertTrue(summaryRes.getSummary().contains("Paxos Protocol"));
         assertFalse(summaryRes.getKeyTakeaways().isEmpty());
         assertFalse(summaryRes.getSuggestedReviewTopics().isEmpty());
+    }
+
+    @Test
+    void testHttpSynthesisMappingRagTaggingAndMistakeExplanation() throws Exception {
+        RestTemplate restTemplate = org.mockito.Mockito.mock(RestTemplate.class);
+        ReflectionTestUtils.setField(orchestrationService, "restTemplate", restTemplate);
+        ReflectionTestUtils.setField(orchestrationService, "aiServiceUrl", "http://ai.local/synthesize");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> orchestrationService.generateSynthesis(999, 1, new AiSynthesisRequest()));
+
+        // HTTP 200 synthesis response populates all fields on persisted entity & mapped DTO
+        String fullJson = """
+                {
+                  "executiveSummary": "HTTP Exec Summary",
+                  "fullStudyGuideMarkdown": "# Full Guide",
+                  "glossary": [{"term":"Quorum","formalDefinition":"Majority","intuition":"Over half","timestamp":"00:01"}],
+                  "spokenNuances": [{"topic":"Edge","verbalInsight":"Careful","noteContext":"Slide 2","timestamp":"00:02"}],
+                  "quizQuestions": [{"id":1,"questionText":"Q?","questionType":"MULTIPLE_CHOICE","options":["A"],"correctAnswers":["A"],"explanation":"Exp","timestamp":"00:03","bloomLevel":"Recall"}],
+                  "flashcards": [{"id":1,"front":"F","back":"B","topic":"Consensus"}],
+                  "modelProvider": "GEMINI_PRO",
+                  "modelVersion": "v2",
+                  "promptTokensUsed": 120,
+                  "completionTokensUsed": 240,
+                  "executionTimeMs": 333
+                }
+                """;
+        when(lessonRepository.findById(101)).thenReturn(Optional.of(lesson));
+        when(contextPyramidService.assembleContextPyramid(any(), any(), any(), any(), any(), any()))
+                .thenReturn(Map.of("course", Map.of("title", "DS"), "trajectory", Map.of("lesson_title", "Paxos")));
+        when(restTemplate.postForEntity(eq("http://ai.local/synthesize"), any(), eq(String.class)))
+                .thenReturn(ResponseEntity.ok(fullJson));
+        when(synthesisRepository.save(any(AiLectureSynthesis.class))).thenAnswer(inv -> {
+            AiLectureSynthesis s = inv.getArgument(0);
+            s.setId(88);
+            s.setInstructorNotes("Approved notes");
+            s.setReviewedAt(LocalDateTime.of(2026, 11, 20, 10, 0));
+            s.setPublishedAt(LocalDateTime.of(2026, 11, 20, 11, 0));
+            return s;
+        });
+
+        AiSynthesisResponse httpResp = orchestrationService.generateSynthesis(101, 77, new AiSynthesisRequest());
+        assertEquals(88, httpResp.getId());
+        assertEquals(101, httpResp.getLessonId());
+        assertEquals(77, httpResp.getInstructorId());
+        assertEquals("GEMINI_PRO", httpResp.getModelProvider());
+        assertEquals("v2", httpResp.getModelVersion());
+        assertEquals(120, httpResp.getPromptTokensUsed());
+        assertEquals(240, httpResp.getCompletionTokensUsed());
+        assertEquals(333, httpResp.getExecutionTimeMs());
+        assertEquals("HTTP Exec Summary", httpResp.getExecutiveSummary());
+        assertEquals("# Full Guide", httpResp.getFullStudyGuideMarkdown());
+        assertEquals("Approved notes", httpResp.getInstructorNotes());
+        assertNotNull(httpResp.getReviewedAt());
+        assertNotNull(httpResp.getPublishedAt());
+        assertEquals(1, httpResp.getGlossary().size());
+        assertEquals(1, httpResp.getSpokenNuances().size());
+        assertEquals(1, httpResp.getQuizQuestions().size());
+        assertEquals(1, httpResp.getFlashcards().size());
+
+        // askWithPdfRag HTTP 200 + citations + fallback
+        JsonNode ragJson = objectMapper.readTree("""
+                {
+                  "answer": "RAG answer",
+                  "pdfCharactersExtracted": 4200,
+                  "mode": "GEMINI_RAG",
+                  "citations": [{"lectureTitle":"Paxos","timestamp":"01:15","startSeconds":75,"excerpt":"Majority wins"}]
+                }
+                """);
+        when(restTemplate.postForEntity(eq("http://ai.local/assistant/ask-with-pdf"), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(ragJson));
+
+        RagAskResponse ragResp = orchestrationService.askWithPdfRag(
+                "Explain quorum", "pdf-bytes".getBytes(), "notes.pdf", "vid-1", "Paxos", "DS", "Quorum excerpt");
+        assertEquals("Explain quorum", ragResp.getQuestion());
+        assertEquals("RAG answer", ragResp.getAnswer());
+        assertEquals(4200, ragResp.getPdfCharactersExtracted());
+        assertEquals("GEMINI_RAG", ragResp.getMode());
+        assertEquals(1, ragResp.getCitations().size());
+        assertEquals(75, ragResp.getCitations().get(0).getStartSeconds());
+
+        when(restTemplate.postForEntity(eq("http://ai.local/assistant/ask-with-pdf"), any(), eq(JsonNode.class)))
+                .thenThrow(new RestClientException("down"));
+        RagAskResponse ragFallback = orchestrationService.askWithPdfRag("Why?", null, null, null, null, null, null);
+        assertEquals("DETERMINISTIC_FALLBACK", ragFallback.getMode());
+        assertTrue(ragFallback.getAnswer().contains("Course Content"));
+
+        // suggestSubtopicTags HTTP 200 & fallback
+        JsonNode tagsJson = objectMapper.readTree("{\"suggestions\":[{\"slug\":\"consensus\",\"confidence\":0.9}]}");
+        when(restTemplate.postForEntity(eq("http://ai.local/adaptive/auto-tag"), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(tagsJson));
+        List<Map<String, Object>> tags = orchestrationService.suggestSubtopicTags("What is Paxos?", List.of("consensus"));
+        assertEquals(1, tags.size());
+        when(restTemplate.postForEntity(eq("http://ai.local/adaptive/auto-tag"), any(), eq(JsonNode.class)))
+                .thenThrow(new RestClientException("down"));
+        assertTrue(orchestrationService.suggestSubtopicTags("q", List.of()).isEmpty());
+
+        // explainAdaptiveMistake HTTP 200 & fallback
+        JsonNode explainJson = objectMapper.readTree("{\"explanation\":\"Quorum requires floor(N/2)+1\"}");
+        when(restTemplate.postForEntity(eq("http://ai.local/adaptive/explain-mistake"), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(explainJson));
+        assertEquals("Quorum requires floor(N/2)+1",
+                orchestrationService.explainAdaptiveMistake("Q", "N/2", "N/2+1", "v1", "Paxos"));
+
+        when(restTemplate.postForEntity(eq("http://ai.local/adaptive/explain-mistake"), any(), eq(JsonNode.class)))
+                .thenThrow(new RestClientException("down"));
+        String fallbackExp = orchestrationService.explainAdaptiveMistake("Q", "Wrong", "Right", null, null);
+        assertTrue(fallbackExp.contains("Wrong"));
+        assertTrue(fallbackExp.contains("Right"));
     }
 }

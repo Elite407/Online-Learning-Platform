@@ -205,5 +205,78 @@ class PaymentSubscriptionServiceTest {
         assertEquals(true, quote.get("taxInclusive"));
         assertNotNull(quote.get("refundPolicy"));
     }
+
+    @Test
+    void approvePrepareNoticesStateAndValidationBranches_KillsMutants() {
+        // 4-arg create delegates to 8-arg default 1 month, planName="Monthly Plan", null total
+        when(audit.list("subscription.created")).thenReturn(Collections.emptyList());
+        when(methods.list(student)).thenReturn(List.of(Map.of(
+                "token", "simtok_9999",
+                "method", "upi"
+        )));
+        Map<String, Object> created4 = service.create(student, 10, "simtok_9999", true);
+        assertEquals(1, created4.get("durationMonths"));
+        assertEquals("Monthly Plan", created4.get("planName"));
+        assertEquals(new BigDecimal("499.00"), created4.get("totalPlanCost"));
+        assertEquals("UPI (ends in 9999)", created4.get("paymentMethodSummary"));
+
+        // Cancelled & renewal notice enrichment in state() + prepareNotices()
+        String duePast = java.time.Instant.now().minus(2, java.time.temporal.ChronoUnit.HOURS).toString();
+        String dueSoon = java.time.Instant.now().plus(12, java.time.temporal.ChronoUnit.HOURS).toString();
+        String notifiedPast = java.time.Instant.now().minus(25, java.time.temporal.ChronoUnit.HOURS).toString();
+
+        Map<String, Object> subActive = new LinkedHashMap<>();
+        subActive.put("id", "sub_due");
+        subActive.put("owner", 101);
+        subActive.put("courseId", 10);
+        subActive.put("status", "active");
+        subActive.put("token", "simtok_abc123");
+        subActive.put("nextRenewalAt", duePast);
+
+        Map<String, Object> subCancelled = new LinkedHashMap<>();
+        subCancelled.put("id", "sub_canc");
+        subCancelled.put("owner", 101);
+        subCancelled.put("courseId", 10);
+        subCancelled.put("status", "active");
+        subCancelled.put("nextRenewalAt", dueSoon);
+
+        when(audit.list("subscription.created")).thenReturn(List.of(subActive, subCancelled));
+        when(audit.get("sub_due")).thenReturn(subActive);
+        when(audit.get("sub_canc")).thenReturn(subCancelled);
+        when(audit.exists("cancel-sub_canc")).thenReturn(true);
+        when(audit.list("subscription.renewed")).thenReturn(List.of());
+
+        service.prepareNotices();
+        verify(audit).record(eq("notice-sub_due-" + duePast), eq("subscription.notice"), anyMap());
+        verify(audit, never()).record(startsWith("notice-sub_canc"), anyString(), anyMap());
+
+        // approve validation + idempotent hit + happy path
+        String cycle = "sub_due-" + duePast;
+        when(audit.exists("notice-" + cycle)).thenReturn(true);
+        when(audit.get("notice-" + cycle)).thenReturn(Map.of("notifiedAt", notifiedPast));
+
+        assertThrows(IllegalArgumentException.class, () -> service.approve(student, "sub_due", true, new BigDecimal("499.00"), "bad id!"));
+        when(audit.exists("approve-sub_due-req1")).thenReturn(true);
+        Map<String, Object> cachedApproval = Map.of("orderId", "ORD-CACHED");
+        when(audit.get("approve-sub_due-req1")).thenReturn(cachedApproval);
+        assertSame(cachedApproval, service.approve(student, "sub_due", true, new BigDecimal("499.00"), "req1"));
+
+        assertThrows(IllegalArgumentException.class, () -> service.approve(student, "sub_due", false, new BigDecimal("499.00"), "req2"));
+        assertThrows(IllegalStateException.class, () -> service.approve(student, "sub_canc", true, new BigDecimal("499.00"), "req3"));
+        assertThrows(IllegalArgumentException.class, () -> service.approve(student, "sub_due", true, new BigDecimal("100.00"), "req4"));
+
+        com.olp.dto.PaymentOrderResponse orderResp = new com.olp.dto.PaymentOrderResponse();
+        orderResp.setOrderId("ORD-NEW");
+        orderResp.setAmount(new BigDecimal("499.00"));
+        when(payments.createPaymentOrder(eq(student), any())).thenReturn(orderResp);
+
+        Map<String, Object> approved = service.approve(student, "sub_due", true, new BigDecimal("499.00"), "req5");
+        assertEquals("sub_due", approved.get("subscriptionId"));
+        assertEquals("ORD-NEW", approved.get("orderId"));
+        verify(audit).record(eq("accepted-policy-ORD-NEW"), eq("order.policy.accepted"), anyMap());
+        verify(methods).pay(student, "simtok_abc123", "ORD-NEW");
+        verify(audit).record(eq("renew-" + cycle), eq("subscription.renewed"), anyMap());
+        verify(audit).record(eq("approve-sub_due-req5"), eq("subscription.approval"), anyMap());
+    }
 }
 
