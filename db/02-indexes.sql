@@ -363,3 +363,7 @@ CREATE INDEX IF NOT EXISTS idx_perf_export_logs_user_requested
     ON performance_export_logs (requested_by, requested_at DESC);
 CREATE INDEX IF NOT EXISTS idx_perf_export_logs_status
     ON performance_export_logs (status, requested_at DESC);
+
+-- Step 61 / FR-I48: Instructor Earnings Summary Ledger Index (FR-PG04 confirmed payments)
+CREATE INDEX IF NOT EXISTS idx_payments_course_status_created
+    ON payments (course_id, status, created_at DESC);
