@@ -11,7 +11,7 @@ from google import genai
 from gemini_rotator import GeminiKeyRotator
 
 
-EMBEDDING_MODELS = ["gemini-embedding-2", "gemini-embedding-001"]
+EMBEDDING_MODELS = ["gemini-embedding-001", "gemini-embedding-2"]
 
 
 def cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
@@ -44,7 +44,7 @@ def embed_texts(texts: List[str], rotator: Optional[GeminiKeyRotator] = None) ->
             try:
                 client = genai.Client(api_key=key, http_options=active_rotator.http_options)
                 result = client.models.embed_content(model=model_name, contents=texts)
-                if result and getattr(result, "embeddings", None):
+                if result and getattr(result, "embeddings", None) and len(result.embeddings) == len(texts):
                     return [list(e.values) for e in result.embeddings]
             except Exception:
                 continue

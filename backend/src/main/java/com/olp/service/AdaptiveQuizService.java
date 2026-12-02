@@ -199,8 +199,7 @@ public class AdaptiveQuizService {
 
         boolean done = session.getQuestionsServed() >= session.getTargetLength();
         if (done) {
-            session.setStatus("COMPLETED");
-            sessionRepository.save(session);
+            finalizeSessionAndAttempt(session);
         }
 
         AdaptiveAnswerResponse res = new AdaptiveAnswerResponse();
@@ -218,8 +217,7 @@ public class AdaptiveQuizService {
     public AdaptiveSessionReportResponse completeSession(User student, Integer sessionId) {
         AdaptiveQuizSession session = sessionRepository.findByIdAndStudentId(sessionId, student.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Adaptive session not found: " + sessionId));
-        session.setStatus("COMPLETED");
-        sessionRepository.save(session);
+        finalizeSessionAndAttempt(session);
 
         AdaptiveSessionReportResponse report = new AdaptiveSessionReportResponse();
         report.setSessionId(sessionId);
@@ -228,6 +226,27 @@ public class AdaptiveQuizService {
         report.setQuestionsServed(session.getQuestionsServed());
         report.setMasteryMap(getStudentMastery(student, session.getCourse().getId()));
         return report;
+    }
+
+    private void finalizeSessionAndAttempt(AdaptiveQuizSession session) {
+        session.setStatus("COMPLETED");
+        sessionRepository.save(session);
+
+        QuizAttempt attempt = session.getAttempt();
+        if (attempt != null) {
+            List<QuizAttemptAnswer> answers = quizAttemptAnswerRepository.findByAttemptId(attempt.getId());
+            BigDecimal totalAwarded = answers != null
+                    ? answers.stream()
+                        .map(a -> a.getAwardedMarks() != null ? a.getAwardedMarks() : BigDecimal.ZERO)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    : BigDecimal.ZERO;
+            attempt.setStatus(QuizAttemptStatus.SUBMITTED);
+            if (attempt.getSubmittedAt() == null) {
+                attempt.setSubmittedAt(LocalDateTime.now());
+            }
+            attempt.setObtainedMarks(totalAwarded);
+            quizAttemptRepository.save(attempt);
+        }
     }
 
     @Transactional(readOnly = true)
