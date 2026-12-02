@@ -367,3 +367,13 @@ CREATE INDEX IF NOT EXISTS idx_perf_export_logs_status
 -- Step 61 / FR-I48: Instructor Earnings Summary Ledger Index (FR-PG04 confirmed payments)
 CREATE INDEX IF NOT EXISTS idx_payments_course_status_created
     ON payments (course_id, status, created_at DESC);
+
+-- Step 62 / FR-I49: Instructor Payout History, Webhook Status Sync & Dispute Hold Indexes
+CREATE INDEX IF NOT EXISTS idx_instructor_payouts_instructor_date
+    ON instructor_payouts (instructor_id, payout_date DESC);
+CREATE INDEX IF NOT EXISTS idx_instructor_payouts_instructor_status
+    ON instructor_payouts (instructor_id, status, payout_date DESC);
+CREATE INDEX IF NOT EXISTS idx_instructor_payouts_dispute_active
+    ON instructor_payouts (dispute_active) WHERE dispute_active = TRUE;
+CREATE INDEX IF NOT EXISTS idx_instructor_earnings_instructor_status
+    ON instructor_earnings (instructor_id, payout_status, created_at DESC);

@@ -1652,3 +1652,34 @@ CREATE TABLE IF NOT EXISTS performance_export_logs (
     CONSTRAINT chk_perf_export_status CHECK (status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'))
 );
 
+
+-- =========================
+-- Step 62 / FR-I49: Instructor Payout History & Status (FR-PG08, FR-PG14, DR-PY09)
+-- =========================
+CREATE TABLE IF NOT EXISTS instructor_payouts (
+    id                    SERIAL PRIMARY KEY,
+    instructor_id         INTEGER        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    gateway_reference     VARCHAR(120)   NOT NULL UNIQUE,
+    amount                NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    gross_royalty         NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    withholding_amount    NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    refund_debt_recovered NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    currency              VARCHAR(10)    NOT NULL DEFAULT 'INR',
+    status                VARCHAR(20)    NOT NULL DEFAULT 'pending',
+    pre_hold_status       VARCHAR(20),
+    dispute_active        BOOLEAN        NOT NULL DEFAULT FALSE,
+    dispute_reason        TEXT,
+    status_reason         TEXT,
+    bank_name             VARCHAR(120),
+    ifsc_code             VARCHAR(32),
+    masked_account        VARCHAR(40),
+    earning_ids           TEXT,
+    last_webhook_event_id VARCHAR(100),
+    payout_date           TIMESTAMP      NOT NULL DEFAULT NOW(),
+    settled_at            TIMESTAMP,
+    held_at               TIMESTAMP,
+    created_at            TIMESTAMP      NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMP      NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_instructor_payouts_status CHECK (status IN ('pending', 'successful', 'failed', 'delayed', 'held')),
+    CONSTRAINT chk_instructor_payouts_amount CHECK (amount >= 0)
+);
