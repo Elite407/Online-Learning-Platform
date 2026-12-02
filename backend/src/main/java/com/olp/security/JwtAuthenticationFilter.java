@@ -38,6 +38,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private AdminRoleAssignmentRepository adminRoleAssignmentRepository;
     private final UserSecurityIdentityCache userCache;
 
+    /** ADM-027 (FR-A04): Optional repository to load granular PERM_* authorities for sub_admin accounts. */
+    @Autowired(required = false)
+    private com.olp.repository.UserAdminPermissionRepository userAdminPermissionRepository;
+
     @Autowired
     public JwtAuthenticationFilter(
             JwtUtil jwtUtil,
@@ -113,6 +117,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String purpose = jwtUtil.getPurposeFromToken(token);
+        // ADM-027 (FR-A04): Allow sub_admin alongside student, instructor, and admin
         if (!"ACCESS".equals(purpose) || !java.util.Set.of("student", "instructor", "admin", "sub_admin").contains(role)) {
             SecurityContextHolder.clearContext();
             writeUnauthorized(response, "A login token is required");
@@ -152,35 +157,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         // 5. Set the authentication in Spring Security's context.
-        // The "ROLE_" prefix is a Spring Security convention.
-        // Person 3 uses @PreAuthorize("hasRole('instructor')") — Spring adds the prefix
-        // automatically.
-        List<SimpleGrantedAuthority> authorities = new ArrayList<>();
-      String effectiveRole = (user.getRole() != null && !user.getRole().isBlank()) ? user.getRole() : role;
-        authorities.add(new SimpleGrantedAuthority("ROLE_" + effectiveRole));
+        // ADM-027 (FR-A04): Attach granular PERM_* authorities for sub_admin users
+        java.util.List<SimpleGrantedAuthority> authorities = new java.util.ArrayList<>();
+        authorities.add(new SimpleGrantedAuthority("ROLE_" + user.getRole()));
+        if ("sub_admin".equalsIgnoreCase(user.getRole()) && userAdminPermissionRepository != null) {
+            userAdminPermissionRepository.findByUserId(user.getId())
+                    .forEach(p -> authorities.add(new SimpleGrantedAuthority("PERM_" + p.getPermission())));
+        }
 
-      if (("admin".equalsIgnoreCase(effectiveRole) || "sub_admin".equalsIgnoreCase(effectiveRole))
-              && adminRoleAssignmentRepository != null) {
-          AdminRoleAssignment assignment = adminRoleAssignmentRepository.findByUserId(user.getId()).orElse(null);
-          if (assignment != null) {
-              if (!assignment.isActive()) {
-                  SecurityContextHolder.clearContext();
-                  writeForbidden(response, "Administrative privileges have been revoked");
-                  return;
-              }
-              if (assignment.getPermissions() != null && !assignment.getPermissions().isBlank()) {
-                  Arrays.stream(assignment.getPermissions().split(","))
-                          .map(String::trim)
-                          .filter(s -> !s.isEmpty())
-                          .forEach(p -> authorities.add(new SimpleGrantedAuthority("PERM_" + p)));
-              }
-          }
-      }
+        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                user,
+                null,
+                authorities);
 
-      UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-              user,
-              null,
-              authorities);
         SecurityContextHolder.getContext().setAuthentication(authentication);
         // 6. Continue the filter chain
         filterChain.doFilter(request, response);
@@ -193,7 +182,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      */
     private void assertAccountActive(User user) {
         String status = user.getAccountStatus();
-        if ("suspended".equalsIgnoreCase(status)) {
+        // ADM-033: Immediately reject JWTs belonging to soft-deleted accounts
+        if (user.isDeleted() || "deleted".equalsIgnoreCase(status)) {
+            throw new AccountStatusException("This account has been deleted");
+        } else if ("suspended".equalsIgnoreCase(status)) {
             throw new AccountStatusException("Your account has been suspended. Please contact support");
         } else if ("pending".equalsIgnoreCase(status)) {
             throw new AccountStatusException(
