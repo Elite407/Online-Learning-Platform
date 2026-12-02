@@ -44,6 +44,12 @@ public class QuizAttemptService {
     private final AutoGradingService autoGradingService;
     private final QuizAttemptAnswerRepository quizAttemptAnswerRepository;
     private Clock clock = Clock.systemDefaultZone();
+    private MasteryService masteryService;
+
+    @Autowired(required = false)
+    public void setMasteryService(MasteryService masteryService) {
+        this.masteryService = masteryService;
+    }
 
     @Autowired
     public QuizAttemptService(QuizRepository quizRepository,
@@ -80,18 +86,7 @@ public class QuizAttemptService {
     }
 
     public User resolveUser(Authentication authentication) {
-        if (authentication == null || authentication.getPrincipal() == null) {
-            throw new InvalidCredentialsException("User is not authenticated");
-        }
-        Object principal = authentication.getPrincipal();
-        if (principal instanceof User user) {
-            return user;
-        }
-        if (principal instanceof String email) {
-            return userRepository.findByEmail(email)
-                    .orElseThrow(() -> new InvalidCredentialsException("User not found"));
-        }
-        throw new InvalidCredentialsException("Invalid authentication principal");
+        return com.olp.security.SecurityUtils.resolveUser(authentication, userRepository);
     }
 
     @Transactional(readOnly = true)
@@ -202,8 +197,14 @@ public class QuizAttemptService {
         QuizEvaluationSummary summary = null;
         if (submissionRequest != null && submissionRequest.getAnswers() != null && !submissionRequest.getAnswers().isEmpty()) {
             List<QuizQuestion> linkedQuestions = quizQuestionRepository.findByQuizIdOrderByOrderIndexAsc(quiz.getId());
+            com.olp.dto.GradingPolicy policy = submissionRequest.getPolicy();
+            if (policy == null) {
+                policy = quiz.toGradingPolicy();
+            } else if (policy.getCustomTolerance() == null && quiz.getNumericTolerance() != null && quiz.getNumericTolerance().compareTo(BigDecimal.ZERO) > 0) {
+                policy.setCustomTolerance(quiz.getNumericTolerance());
+            }
             summary = autoGradingService.evaluateQuizSubmission(
-                    quiz, linkedQuestions, submissionRequest.getAnswers(), submissionRequest.getPolicy());
+                    quiz, linkedQuestions, submissionRequest.getAnswers(), policy);
 
             attempt.setObtainedMarks(summary.getTotalAwardedMarks());
 
@@ -229,6 +230,13 @@ public class QuizAttemptService {
                                 serverNow
                         );
                         quizAttemptAnswerRepository.save(attemptAnswer);
+                        if (masteryService != null) {
+                            BigDecimal maxM = result.getMaxMarks() != null && result.getMaxMarks().compareTo(BigDecimal.ZERO) > 0
+                                    ? result.getMaxMarks() : BigDecimal.ONE;
+                            BigDecimal frac = (result.getAwardedMarks() != null ? result.getAwardedMarks() : BigDecimal.ZERO)
+                                    .divide(maxM, 4, java.math.RoundingMode.HALF_UP);
+                            masteryService.recordOutcome(currentUser, question, frac, null);
+                        }
                     }
                 }
             }
@@ -238,6 +246,27 @@ public class QuizAttemptService {
         long usedAttempts = quizAttemptRepository.countByQuizIdAndStudentId(quiz.getId(), currentUser.getId());
         QuizAttemptResponse response = mapToAttemptResponse(saved, quiz, serverNow, usedAttempts);
         if (summary != null) {
+            boolean isStudent = "student".equalsIgnoreCase(currentUser.getRole());
+            if (isStudent) {
+                boolean answersVisible = quiz.isCorrectAnswersVisible(serverNow);
+                boolean feedbackVisible = quiz.isFeedbackVisible(serverNow);
+                summary.setCorrectAnswersVisible(answersVisible);
+                summary.setShowCorrectAnswers(quiz.getShowCorrectAnswers());
+                if (!answersVisible) {
+                    for (QuestionEvaluationResult result : summary.getResults()) {
+                        result.redactCorrectAnswer();
+                    }
+                }
+                if (!feedbackVisible) {
+                    summary.setOverallFeedback(null);
+                    for (QuestionEvaluationResult result : summary.getResults()) {
+                        result.redactFeedback();
+                    }
+                }
+            } else {
+                summary.setCorrectAnswersVisible(true);
+                summary.setShowCorrectAnswers(quiz.getShowCorrectAnswers());
+            }
             response.setEvaluationSummary(summary);
         }
         return response;
@@ -273,7 +302,12 @@ public class QuizAttemptService {
                 : List.of();
 
         boolean feedbackEnabled = quiz.getFeedbackReleased() == null || quiz.getFeedbackReleased();
-        boolean attemptPublished = Boolean.TRUE.equals(attempt.getIsPublished());
+        boolean resultsWithheld = Boolean.TRUE.equals(quiz.getResultsWithheld());
+        boolean attemptPublished = Boolean.TRUE.equals(attempt.getIsPublished()) && !resultsWithheld;
+        LocalDateTime serverNow = LocalDateTime.now(clock);
+        boolean answersVisible = !isStudent || (quiz.isCorrectAnswersVisible(serverNow) && !resultsWithheld);
+        boolean feedbackAllowedByQuiz = !isStudent || (quiz.isFeedbackVisible(serverNow) && !resultsWithheld);
+        boolean overallFeedbackVisible = !isStudent || (feedbackAllowedByQuiz && attemptPublished);
 
         QuizEvaluationSummary summary = new QuizEvaluationSummary();
         summary.setQuizId(quiz.getId());
@@ -281,10 +315,13 @@ public class QuizAttemptService {
         summary.setPassingMarks(quiz.getPassingMarks());
         summary.setFeedbackReleased(feedbackEnabled);
         summary.setResultsPublished(attemptPublished);
+        summary.setIsOverridden(attempt.isOverridden());
+        summary.setCorrectAnswersVisible(answersVisible);
+        summary.setShowCorrectAnswers(quiz.getShowCorrectAnswers());
 
         if (isStudent) {
-            // Student visibility: overall feedback only if feedback released and results published
-            if (feedbackEnabled && attemptPublished) {
+            // Student visibility: overall feedback only if allowed by quiz and attempt results published
+            if (overallFeedbackVisible) {
                 summary.setOverallFeedback(attempt.getOverallFeedback());
                 if (attempt.getGrader() != null) {
                     summary.setGraderId(attempt.getGrader().getId());
@@ -321,17 +358,22 @@ public class QuizAttemptService {
             // Result & Feedback Visibility (FR-I30 Requirement 3, FR-I31 Requirement 3, FR-I23):
             // Graded marks and feedback must remain unpublished and invisible to students until explicitly published.
             if (isStudent) {
-                if (status == EvaluationStatus.EVALUATED_UNPUBLISHED) {
+                if (resultsWithheld) {
+                    marks = BigDecimal.ZERO;
+                    feedback = null;
+                } else if (status == EvaluationStatus.EVALUATED_UNPUBLISHED) {
                     status = EvaluationStatus.MANUAL_GRADING_REQUIRED;
                     marks = BigDecimal.ZERO;
                     feedback = null;
                     requiresManual = true;
-                } else if (!feedbackEnabled) {
+                } else if (!feedbackAllowedByQuiz) {
                     feedback = null;
                 } else if (requiresManual && status != EvaluationStatus.PUBLISHED) {
                     feedback = null;
                 }
             }
+
+            String effectiveCorrectAnswer = answersVisible ? q.getCorrectAnswer() : null;
 
             QuestionEvaluationResult res = new QuestionEvaluationResult(
                     q.getId(),
@@ -340,7 +382,7 @@ public class QuizAttemptService {
                     marks,
                     ans.getMaxMarks(),
                     ans.getSubmittedAnswer(),
-                    q.getCorrectAnswer(),
+                    effectiveCorrectAnswer,
                     q.getNumericalTolerance(),
                     feedback,
                     requiresManual
@@ -378,7 +420,10 @@ public class QuizAttemptService {
         summary.setUnansweredCount(unanswered);
         summary.setResults(results);
 
-        if (summary.getPassingMarks() != null) {
+        if (isStudent && resultsWithheld) {
+            summary.setTotalAwardedMarks(null);
+            summary.setPassed(null);
+        } else if (summary.getPassingMarks() != null) {
             summary.setPassed(totalAwarded.compareTo(summary.getPassingMarks()) >= 0);
         }
 
@@ -506,6 +551,12 @@ public class QuizAttemptService {
                 dto.setOptionsJson(q.getOptionsJson());
                 dto.setOrderIndex(qq.getOrderIndex());
                 dto.setMarks(qq.getMarks() != null ? new BigDecimal(qq.getMarks().toString()) : BigDecimal.ONE);
+                dto.setNegativeMarks(qq.getNegativeMarks() != null ? qq.getNegativeMarks() : (q.getNegativeMarks() != null ? q.getNegativeMarks() : BigDecimal.ZERO));
+                BigDecimal effectiveTolerance = (q.getNumericalTolerance() != null && q.getNumericalTolerance().compareTo(BigDecimal.ZERO) > 0)
+                        ? q.getNumericalTolerance()
+                        : (quiz.getNumericTolerance() != null ? quiz.getNumericTolerance() : BigDecimal.ZERO);
+                dto.setNumericalTolerance(effectiveTolerance);
+                dto.setPartialMarking(quiz.getPartialMarking());
                 dto.setSavedAnswer(savedMap.get(q.getId()));
                 dtos.add(dto);
             }
@@ -644,6 +695,11 @@ public class QuizAttemptService {
         response.setRemainingSeconds(calculateRemainingSeconds(quiz, attempt, serverNow));
         response.setObtainedMarks(attempt.getObtainedMarks());
         response.setTotalMarks(quiz.getTotalMarks());
+        response.setNegativeMarking(quiz.getNegativeMarking());
+        response.setPartialMarking(quiz.getPartialMarking());
+        response.setNumericTolerance(quiz.getNumericTolerance());
+        response.setMarkingRulesSummary(QuizSettingsResponse.computeMarkingRulesSummary(
+                quiz.getNegativeMarking(), quiz.getPartialMarking(), quiz.getNumericTolerance()));
         return response;
     }
 }

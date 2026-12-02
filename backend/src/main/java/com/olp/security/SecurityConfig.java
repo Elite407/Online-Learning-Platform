@@ -25,6 +25,7 @@ import java.util.List;
 @EnableMethodSecurity // enables @PreAuthorize on controller methods
 public class SecurityConfig {
 
+    private final TraceIdFilter traceIdFilter;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final CustomAccessDeniedHandler customAccessDeniedHandler;
     private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
@@ -33,9 +34,11 @@ public class SecurityConfig {
     private String allowedOrigins;
 
     public SecurityConfig(
+            TraceIdFilter traceIdFilter,
             JwtAuthenticationFilter jwtAuthenticationFilter,
             CustomAccessDeniedHandler customAccessDeniedHandler,
             CustomAuthenticationEntryPoint customAuthenticationEntryPoint) {
+        this.traceIdFilter = traceIdFilter;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.customAccessDeniedHandler = customAccessDeniedHandler;
         this.customAuthenticationEntryPoint = customAuthenticationEntryPoint;
@@ -70,7 +73,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/courses", "/api/courses/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/certificates", "/api/certificates/**").permitAll()
                         .requestMatchers("/api/payments/webhook", "/api/webhooks/**", "/api/videos/webhook/**").permitAll()
+                        .requestMatchers("/media/**", "/api/media/**", "/api/storage/files/**", "/api/storage/presigned/**").permitAll()
                         .requestMatchers("/api/payments/simulator/**", "/api/payments/wallet/add-reward").hasRole("admin")
+                        .requestMatchers("/api/payments/admin/**", "/api/payments/coupons/admin/**", "/api/payments/instructor/admin/**").hasRole("admin") 
                         .requestMatchers("/api/payments/**").authenticated()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/actuator/**").hasRole("admin")
@@ -92,9 +97,9 @@ public class SecurityConfig {
                         // Everything else requires authentication
                         .anyRequest().authenticated())
 
-                // Add our JWT filter BEFORE Spring's default username/password filter
-                .addFilterBefore(jwtAuthenticationFilter,
-                        UsernamePasswordAuthenticationFilter.class);
+                // Add correlation / trace ID filter first, then JWT filter BEFORE Spring's default username/password filter
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(traceIdFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

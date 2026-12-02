@@ -1,3 +1,4 @@
+import { authErrorMessage } from '../utils/authError';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authAPI } from '../services/api';
 
@@ -65,7 +66,7 @@ export function AuthProvider({ children }) {
       return { success: true, message, user: userData };
     } catch (err) {
       const msg =
-        err.response?.data?.message || err.response?.data?.error || 'Login failed. Please try again.';
+        authErrorMessage(err, 'Login failed. Please check your email and password.');
       setError(msg);
       return { success: false, message: msg };
     } finally {
@@ -74,7 +75,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   // ── Register ──────────────────────────────────────────────────────────────
-  const register = useCallback(async (name, email, password, role = 'student', extra = {}) => {
+  const register = useCallback(async (name, email, password, role = 'student', extra = {}, deferSession = false) => {
     setLoading(true);
     setError(null);
     try {
@@ -85,14 +86,14 @@ export function AuthProvider({ children }) {
       const { token: jwt, user: userData, message, verificationLink } = res.data;
       
       // For pending instructors, do not auto-login to active dashboard
-      if (role !== 'instructor' || (userData && userData.accountStatus === 'active')) {
+      if (!deferSession && (role !== 'instructor' || (userData && userData.accountStatus === 'active'))) {
         setToken(jwt);
         setUser(userData);
       }
-      return { success: true, message, user: userData, verificationLink };
+      return { success: true, message, user: userData, token: jwt, verificationLink };
     } catch (err) {
       const msg =
-        err.response?.data?.message || err.response?.data?.error || 'Registration failed. Please try again.';
+        authErrorMessage(err, 'Registration failed. Please try again.');
       setError(msg);
       return { success: false, message: msg };
     } finally {

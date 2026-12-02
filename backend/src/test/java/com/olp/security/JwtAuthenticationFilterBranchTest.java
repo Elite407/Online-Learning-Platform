@@ -18,6 +18,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.Writer;
+import java.util.Objects;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -67,8 +68,24 @@ class JwtAuthenticationFilterBranchTest {
         request.addHeader("Authorization", "Bearer good-token");
         when(jwtUtil.validateToken("good-token")).thenReturn(true);
         when(jwtUtil.getUserIdFromToken("good-token")).thenReturn(user.getId());
+        when(jwtUtil.getPurposeFromToken("good-token")).thenReturn("ACCESS");
         when(jwtUtil.getRoleFromToken("good-token")).thenReturn(tokenRole);
         when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"VERIFY_EMAIL", "PASSWORD_RESET"})
+    void onlyAccessPurposeCanAuthenticate(String purpose) throws Exception {
+        request.addHeader("Authorization", "Bearer fixture");
+        when(jwtUtil.validateToken("fixture")).thenReturn(true);
+        when(jwtUtil.getUserIdFromToken("fixture")).thenReturn(1);
+        when(jwtUtil.getRoleFromToken("fixture")).thenReturn("student");
+        when(jwtUtil.getPurposeFromToken("fixture")).thenReturn(purpose);
+        filter.doFilter(request, response, filterChain);
+        assertEquals(401, response.getStatus());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verifyNoInteractions(userRepository);
     }
 
     @Test
@@ -131,6 +148,7 @@ class JwtAuthenticationFilterBranchTest {
         request.addHeader("Authorization", "Bearer good-token");
         when(jwtUtil.validateToken("good-token")).thenReturn(true);
         when(jwtUtil.getUserIdFromToken("good-token")).thenReturn(9);
+        when(jwtUtil.getPurposeFromToken("good-token")).thenReturn("ACCESS");
         when(jwtUtil.getRoleFromToken("good-token")).thenReturn("student");
         when(userRepository.findById(9)).thenReturn(Optional.empty());
 
@@ -158,14 +176,14 @@ class JwtAuthenticationFilterBranchTest {
     }
 
     @Test
-    void testAuthorityComesFromTokenRoleNotFromUserEntity() throws Exception {
+    void testCurrentDatabaseRoleDeterminesAuthority() throws Exception {
         User user = userWithStatus(4, "student", "active");
         givenValidTokenFor(user, "instructor");
 
         filter.doFilter(request, response, filterChain);
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        assertEquals("ROLE_instructor", auth.getAuthorities().iterator().next().getAuthority());
+        assertEquals("ROLE_student", auth.getAuthorities().iterator().next().getAuthority());
     }
 
     @Test
@@ -195,7 +213,7 @@ class JwtAuthenticationFilterBranchTest {
         filter.doFilter(request, response, filterChain);
 
         assertEquals(403, response.getStatus());
-        assertTrue(response.getContentType().startsWith("application/json"));
+        assertTrue(Objects.requireNonNull(response.getContentType()).startsWith("application/json"));
         assertNull(SecurityContextHolder.getContext().getAuthentication());
         verify(filterChain, never()).doFilter(any(), any());
 
@@ -203,5 +221,32 @@ class JwtAuthenticationFilterBranchTest {
         verify(objectMapper).writeValue(any(Writer.class), body.capture());
         assertEquals(403, body.getValue().getStatus());
         assertEquals(expectedMessage, body.getValue().getMessage());
+    }
+
+    @Test
+    void testMissingRoleInToken_ContinuesChainUnauthenticated() throws Exception {
+        request.addHeader("Authorization", "Bearer good-token");
+        when(jwtUtil.validateToken("good-token")).thenReturn(true);
+        when(jwtUtil.getUserIdFromToken("good-token")).thenReturn(3);
+        when(jwtUtil.getRoleFromToken("good-token")).thenReturn("   ");
+
+        filter.doFilter(request, response, filterChain);
+
+        verify(filterChain, times(1)).doFilter(request, response);
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void testMalformedNumericSubjectInToken_ContinuesChainUnauthenticated() throws Exception {
+        request.addHeader("Authorization", "Bearer good-token");
+        when(jwtUtil.validateToken("good-token")).thenReturn(true);
+        when(jwtUtil.getUserIdFromToken("good-token")).thenThrow(new NumberFormatException("bad sub"));
+
+        filter.doFilter(request, response, filterChain);
+
+        verify(filterChain, times(1)).doFilter(request, response);
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verifyNoInteractions(userRepository);
     }
 }

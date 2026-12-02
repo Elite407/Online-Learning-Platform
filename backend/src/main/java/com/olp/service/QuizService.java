@@ -19,6 +19,7 @@ import java.util.*;
  * Service implementing FR-I19 (Create Quiz & Quiz-Question ordered mapping).
  */
 @Service
+@SuppressWarnings("null")
 public class QuizService {
 
     private final QuizRepository quizRepository;
@@ -54,18 +55,7 @@ public class QuizService {
     }
 
     public User resolveUser(Authentication authentication) {
-        if (authentication == null || authentication.getPrincipal() == null) {
-            throw new InvalidCredentialsException("User is not authenticated");
-        }
-        Object principal = authentication.getPrincipal();
-        if (principal instanceof User user) {
-            return user;
-        }
-        if (principal instanceof String email) {
-            return userRepository.findByEmail(email)
-                    .orElseThrow(() -> new InvalidCredentialsException("User not found"));
-        }
-        throw new InvalidCredentialsException("Invalid authentication principal");
+        return com.olp.security.SecurityUtils.resolveUser(authentication, userRepository);
     }
 
     // =========================================================================
@@ -110,6 +100,21 @@ public class QuizService {
         quiz.setTotalMarks(request.getTotalMarks() != null ? request.getTotalMarks() : BigDecimal.ZERO);
         if (request.getFeedbackReleased() != null) {
             quiz.setFeedbackReleased(request.getFeedbackReleased());
+        }
+        quiz.setNegativeMarking(Boolean.TRUE.equals(request.getNegativeMarking()));
+        quiz.setPartialMarking(Boolean.TRUE.equals(request.getPartialMarking()));
+        quiz.setNumericTolerance(request.getNumericTolerance() != null ? request.getNumericTolerance() : BigDecimal.ZERO);
+
+        boolean isExam = Boolean.TRUE.equals(request.getIsExam());
+        quiz.setIsExam(isExam);
+        if (isExam) {
+            quiz.setShowCorrectAnswers(request.getShowCorrectAnswers() != null ? request.getShowCorrectAnswers() : false);
+            quiz.setShowFeedback(request.getShowFeedback() != null ? request.getShowFeedback() : false);
+            quiz.setAnswerReleaseTiming(request.getAnswerReleaseTiming() != null ? validateAnswerReleaseTiming(request.getAnswerReleaseTiming()) : "AFTER_DEADLINE");
+        } else {
+            quiz.setShowCorrectAnswers(request.getShowCorrectAnswers() != null ? request.getShowCorrectAnswers() : true);
+            quiz.setShowFeedback(request.getShowFeedback() != null ? request.getShowFeedback() : true);
+            quiz.setAnswerReleaseTiming(request.getAnswerReleaseTiming() != null ? validateAnswerReleaseTiming(request.getAnswerReleaseTiming()) : "IMMEDIATELY");
         }
 
         Quiz saved = quizRepository.save(quiz);
@@ -208,7 +213,8 @@ public class QuizService {
 
         if (request.getLessonId() != null) {
             Lesson lesson = lessonRepository.findById(request.getLessonId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Lesson not found with id: " + request.getLessonId()));
+                    .orElseThrow((java.util.function.Supplier<? extends RuntimeException>) () ->
+                            new ResourceNotFoundException("Lesson not found with id: " + request.getLessonId()));
             validateQuizLessonType(lesson);
             validateHierarchyConsistency(quiz.getCourse(), quiz.getModule(), lesson);
             quiz.setLesson(lesson);
@@ -253,6 +259,27 @@ public class QuizService {
         if (request.getFeedbackReleased() != null) {
             quiz.setFeedbackReleased(request.getFeedbackReleased());
         }
+        if (request.getNegativeMarking() != null) {
+            quiz.setNegativeMarking(request.getNegativeMarking());
+        }
+        if (request.getPartialMarking() != null) {
+            quiz.setPartialMarking(request.getPartialMarking());
+        }
+        if (request.getNumericTolerance() != null) {
+            quiz.setNumericTolerance(request.getNumericTolerance());
+        }
+        if (request.getIsExam() != null) {
+            quiz.setIsExam(request.getIsExam());
+        }
+        if (request.getShowCorrectAnswers() != null) {
+            quiz.setShowCorrectAnswers(request.getShowCorrectAnswers());
+        }
+        if (request.getShowFeedback() != null) {
+            quiz.setShowFeedback(request.getShowFeedback());
+        }
+        if (request.getAnswerReleaseTiming() != null) {
+            quiz.setAnswerReleaseTiming(validateAnswerReleaseTiming(request.getAnswerReleaseTiming()));
+        }
         if (quiz.getMaxAttempts() == null) {
             quiz.setMaxAttempts(1);
         }
@@ -282,6 +309,7 @@ public class QuizService {
     @Transactional
     public ApiResponse deleteQuiz(User currentUser, Integer quizId) {
         Quiz quiz = findAndVerifyQuiz(quizId, currentUser);
+        Objects.requireNonNull(quiz, "Quiz must not be null");
         quizRepository.delete(quiz);
         return new ApiResponse(true, "Quiz deleted successfully");
     }
@@ -327,6 +355,27 @@ public class QuizService {
         }
         if (request.getFeedbackReleased() != null) {
             quiz.setFeedbackReleased(request.getFeedbackReleased());
+        }
+        if (request.getNegativeMarking() != null) {
+            quiz.setNegativeMarking(request.getNegativeMarking());
+        }
+        if (request.getPartialMarking() != null) {
+            quiz.setPartialMarking(request.getPartialMarking());
+        }
+        if (request.getNumericTolerance() != null) {
+            quiz.setNumericTolerance(request.getNumericTolerance());
+        }
+        if (request.getIsExam() != null) {
+            quiz.setIsExam(request.getIsExam());
+        }
+        if (request.getShowCorrectAnswers() != null) {
+            quiz.setShowCorrectAnswers(request.getShowCorrectAnswers());
+        }
+        if (request.getShowFeedback() != null) {
+            quiz.setShowFeedback(request.getShowFeedback());
+        }
+        if (request.getAnswerReleaseTiming() != null) {
+            quiz.setAnswerReleaseTiming(validateAnswerReleaseTiming(request.getAnswerReleaseTiming()));
         }
 
         validateAvailabilityWindowBounds(quiz.getAvailableFrom(), quiz.getAvailableUntil());
@@ -503,12 +552,8 @@ public class QuizService {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found with id: " + courseId));
 
-        boolean isOwner = course.getInstructor() != null && currentUser.getId().equals(course.getInstructor().getId());
-        boolean isCoInstructor = courseInstructorRepository != null &&
-                courseInstructorRepository.existsByCourseIdAndInstructorId(courseId, currentUser.getId());
-        boolean isAdmin = "admin".equalsIgnoreCase(currentUser.getRole());
-
-        if (!isOwner && !isCoInstructor && !isAdmin) {
+        if (!com.olp.security.SecurityUtils.isCourseOwnerOrCoInstructorOrAdmin(
+                course, currentUser, courseInstructorRepository)) {
             throw new AccessDeniedException(
                     "Cannot manage quizzes: you are not an authorized instructor for this course");
         }
@@ -528,16 +573,8 @@ public class QuizService {
     }
 
     private void validateInstructor(User currentUser) {
-        if (currentUser == null) {
-            throw new InvalidCredentialsException("User is not authenticated");
-        }
-        if (!"instructor".equalsIgnoreCase(currentUser.getRole()) && !"admin".equalsIgnoreCase(currentUser.getRole())) {
-            throw new AccessDeniedException("Access denied: only instructors or admins can manage quizzes");
-        }
-        if ("instructor".equalsIgnoreCase(currentUser.getRole())
-                && !"active".equalsIgnoreCase(currentUser.getAccountStatus())) {
-            throw new AccessDeniedException("Access denied: Instructor account is awaiting admin approval");
-        }
+        com.olp.security.SecurityUtils.requireActiveInstructorOrAdmin(
+                currentUser, "Access denied: only instructors or admins can manage quizzes");
     }
 
     private record HierarchyTarget(Integer courseId, CourseModule module, Lesson lesson) {}
@@ -611,14 +648,26 @@ public class QuizService {
 
         Question question;
         if (request.getQuestionId() != null) {
-            question = questionRepository.findById(request.getQuestionId())
+            Question sourceQuestion = questionRepository.findById(request.getQuestionId())
                     .orElseThrow(() -> new ResourceNotFoundException("Question not found with id: " + request.getQuestionId()));
-            if (question.getCourse() != null && !question.getCourse().getId().equals(quiz.getCourse().getId())) {
-                throw new AccessDeniedException("Cannot link a question from another course");
+
+            boolean isBankQuestion = Boolean.TRUE.equals(sourceQuestion.getIsBankQuestion());
+            boolean isSameCourse = sourceQuestion.getCourse() != null && sourceQuestion.getCourse().getId().equals(quiz.getCourse().getId());
+            boolean isOwnQuestion = sourceQuestion.getCreatedBy() != null && sourceQuestion.getCreatedBy().getId().equals(currentUser.getId());
+            boolean isCoInstructor = sourceQuestion.getCourse() != null && courseInstructorRepository != null
+                    && courseInstructorRepository.existsByCourseIdAndInstructorId(sourceQuestion.getCourse().getId(), currentUser.getId());
+            boolean isAdmin = "admin".equalsIgnoreCase(currentUser.getRole());
+
+            if (!isSameCourse && !isBankQuestion && !isOwnQuestion && !isCoInstructor && !isAdmin) {
+                throw new AccessDeniedException("Cannot link an unshared question from another instructor or course");
             }
-            if (question.getCourse() == null && !Boolean.TRUE.equals(question.getIsBankQuestion())
-                    && (question.getCreatedBy() == null || !question.getCreatedBy().getId().equals(currentUser.getId()))) {
-                throw new AccessDeniedException("Cannot link an unshared question from another instructor");
+
+            if (request.isCopyMode()) {
+                // Reuse by copy (FR-I24): creates an independent clone tied to this quiz's course
+                question = questionRepository.save(sourceQuestion.cloneForReuse(quiz.getCourse(), currentUser));
+            } else {
+                // Reuse by reference (FR-I24)
+                question = sourceQuestion;
             }
         } else {
             if (request.getQuestionText() == null || request.getQuestionText().trim().isEmpty()) {
@@ -695,9 +744,21 @@ public class QuizService {
         return trimmed;
     }
 
+    private String validateAnswerReleaseTiming(String timing) {
+        if (timing == null || timing.trim().isEmpty()) {
+            return "IMMEDIATELY";
+        }
+        String upper = timing.trim().toUpperCase();
+        if (!upper.equals("IMMEDIATELY") && !upper.equals("AFTER_DEADLINE") && !upper.equals("NEVER")) {
+            throw new IllegalArgumentException("Invalid answerReleaseTiming: " + timing + ". Must be IMMEDIATELY, AFTER_DEADLINE, or NEVER.");
+        }
+        return upper;
+    }
+
     private void validateQuizNumericFields(QuizRequest request) {
         validateNonNegative(request.getTotalMarks(), "Total marks");
         validateNonNegative(request.getPassingMarks(), "Passing marks");
+        validateNonNegative(request.getNumericTolerance(), "Numeric tolerance");
         if (request.getTimeLimitMinutes() != null && request.getTimeLimitMinutes() < 1) {
             throw new IllegalArgumentException("Time limit must be at least 1 minute");
         }
@@ -712,6 +773,7 @@ public class QuizService {
     private void validateQuizSettingsFields(QuizSettingsRequest request) {
         validateNonNegative(request.getTotalMarks(), "Total marks");
         validateNonNegative(request.getPassingMarks(), "Passing marks");
+        validateNonNegative(request.getNumericTolerance(), "Numeric tolerance");
         if (request.getTimeLimitMinutes() != null && request.getTimeLimitMinutes() < 1) {
             throw new IllegalArgumentException("Duration (timeLimitMinutes) must be at least 1 minute");
         }
@@ -819,6 +881,15 @@ public class QuizService {
         response.setAvailableFrom(quiz.getAvailableFrom());
         response.setAvailableUntil(quiz.getAvailableUntil());
         response.setFeedbackReleased(quiz.getFeedbackReleased());
+        response.setNegativeMarking(quiz.getNegativeMarking());
+        response.setPartialMarking(quiz.getPartialMarking());
+        response.setNumericTolerance(quiz.getNumericTolerance());
+        response.setMarkingRulesSummary(QuizSettingsResponse.computeMarkingRulesSummary(
+                quiz.getNegativeMarking(), quiz.getPartialMarking(), quiz.getNumericTolerance()));
+        response.setShowCorrectAnswers(quiz.getShowCorrectAnswers());
+        response.setShowFeedback(quiz.getShowFeedback());
+        response.setAnswerReleaseTiming(quiz.getAnswerReleaseTiming());
+        response.setIsExam(quiz.getIsExam());
         List<QuizQuestionResponse> questionResponses = questions.stream()
                 .map(this::mapToQuizQuestionResponse)
                 .toList();
@@ -853,6 +924,17 @@ public class QuizService {
         response.setAvailableFrom(quiz.getAvailableFrom());
         response.setAvailableUntil(quiz.getAvailableUntil());
         response.setFeedbackReleased(quiz.getFeedbackReleased());
+        response.setNegativeMarking(quiz.getNegativeMarking());
+        response.setPartialMarking(quiz.getPartialMarking());
+        response.setNumericTolerance(quiz.getNumericTolerance());
+        response.setMarkingRulesSummary(QuizSettingsResponse.computeMarkingRulesSummary(
+                quiz.getNegativeMarking(), quiz.getPartialMarking(), quiz.getNumericTolerance()));
+        response.setShowCorrectAnswers(quiz.getShowCorrectAnswers());
+        response.setShowFeedback(quiz.getShowFeedback());
+        response.setAnswerReleaseTiming(quiz.getAnswerReleaseTiming());
+        response.setIsExam(quiz.getIsExam());
+        response.setCorrectAnswersVisible(quiz.isCorrectAnswersVisible(serverNow));
+        response.setFeedbackVisible(quiz.isFeedbackVisible(serverNow));
         response.setServerTime(serverNow);
 
         boolean currentlyAvailable = quiz.getStatus() == QuizStatus.PUBLISHED;

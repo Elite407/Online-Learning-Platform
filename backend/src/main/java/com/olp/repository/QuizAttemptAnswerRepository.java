@@ -7,16 +7,15 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Repository for persistent quiz attempt answers and manual descriptive grading records (FR-I22, FR-I30).
+ * Repository for persistent quiz attempt answers and manual descriptive grading records (FR-I22, FR-I30, FR-I46).
  */
-@Repository
 public interface QuizAttemptAnswerRepository extends JpaRepository<QuizAttemptAnswer, Integer> {
 
     @Query("SELECT a FROM QuizAttemptAnswer a JOIN FETCH a.question WHERE a.attempt.id = :attemptId ORDER BY a.id ASC")
@@ -28,6 +27,15 @@ public interface QuizAttemptAnswerRepository extends JpaRepository<QuizAttemptAn
 
     @Query("SELECT COUNT(a) FROM QuizAttemptAnswer a WHERE a.attempt.id = :attemptId")
     long countByAttemptId(@Param("attemptId") Integer attemptId);
+
+    @Query("SELECT a FROM QuizAttemptAnswer a " +
+           "JOIN FETCH a.question q " +
+           "JOIN FETCH a.attempt att " +
+           "WHERE att.student.id = :studentId " +
+           "AND att.quiz.course.id = :courseId " +
+           "AND att.status = com.olp.entity.QuizAttemptStatus.SUBMITTED")
+    List<QuizAttemptAnswer> findStudentAnswersByCourse(@Param("studentId") Integer studentId,
+                                                      @Param("courseId") Integer courseId);
 
     @Query("SELECT a FROM QuizAttemptAnswer a " +
            "JOIN FETCH a.question q " +
@@ -100,4 +108,52 @@ public interface QuizAttemptAnswerRepository extends JpaRepository<QuizAttemptAn
            "WHERE a.attempt.id = :attemptId " +
            "AND a.evaluationStatus = com.olp.entity.EvaluationStatus.EVALUATED_UNPUBLISHED")
     List<QuizAttemptAnswer> findEvaluatedUnpublishedByAttemptId(@Param("attemptId") Integer attemptId);
+
+    @Query("SELECT COUNT(a) FROM QuizAttemptAnswer a " +
+           "WHERE a.attempt.quiz.course.id IN :courseIds " +
+           "AND (a.question.questionType = com.olp.entity.QuestionType.DESCRIPTIVE OR a.question.requiresManualGrading = true) " +
+           "AND a.evaluationStatus = com.olp.entity.EvaluationStatus.MANUAL_GRADING_REQUIRED")
+    long countPendingDescriptiveByCourseIds(@Param("courseIds") Collection<Integer> courseIds);
+
+    @Query("SELECT COUNT(a) FROM QuizAttemptAnswer a " +
+           "WHERE a.attempt.quiz.course.id = :courseId " +
+           "AND (a.question.questionType = com.olp.entity.QuestionType.DESCRIPTIVE OR a.question.requiresManualGrading = true) " +
+           "AND a.evaluationStatus = com.olp.entity.EvaluationStatus.MANUAL_GRADING_REQUIRED")
+    long countPendingDescriptiveByCourseId(@Param("courseId") Integer courseId);
+
+    @Query("SELECT COUNT(a) FROM QuizAttemptAnswer a " +
+           "WHERE a.attempt.quiz.id = :quizId " +
+           "AND (a.question.questionType = com.olp.entity.QuestionType.DESCRIPTIVE OR a.question.requiresManualGrading = true) " +
+           "AND a.evaluationStatus = com.olp.entity.EvaluationStatus.MANUAL_GRADING_REQUIRED")
+    long countPendingDescriptiveByQuizId(@Param("quizId") Integer quizId);
+
+    @Query("SELECT a FROM QuizAttemptAnswer a " +
+           "JOIN FETCH a.question q " +
+           "JOIN FETCH a.attempt att " +
+           "JOIN FETCH att.student s " +
+           "JOIN FETCH att.quiz qz " +
+           "JOIN FETCH qz.course c " +
+           "LEFT JOIN FETCH a.grader gr " +
+           "WHERE c.id = :courseId " +
+           "AND (q.questionType = com.olp.entity.QuestionType.DESCRIPTIVE OR q.requiresManualGrading = true) " +
+           "AND a.evaluationStatus = com.olp.entity.EvaluationStatus.MANUAL_GRADING_REQUIRED " +
+           "ORDER BY att.submittedAt ASC, a.id ASC")
+    List<QuizAttemptAnswer> findPendingDescriptiveByCourseId(@Param("courseId") Integer courseId);
+
+    @Query("SELECT a FROM QuizAttemptAnswer a " +
+           "JOIN FETCH a.question q " +
+           "JOIN FETCH a.attempt att " +
+           "JOIN FETCH att.quiz qz " +
+           "WHERE qz.course.id = :courseId " +
+           "AND att.status = com.olp.entity.QuizAttemptStatus.SUBMITTED " +
+           "AND (:quizId IS NULL OR qz.id = :quizId) " +
+           "AND (:publishedOnly = false OR att.isPublished = true OR qz.resultsPublished = true) " +
+           "AND (CAST(:startDate AS timestamp) IS NULL OR att.submittedAt >= :startDate) " +
+           "AND (CAST(:endDate AS timestamp) IS NULL OR att.submittedAt <= :endDate)")
+    List<QuizAttemptAnswer> findSubmittedAnswersForAnalytics(
+            @Param("courseId") Integer courseId,
+            @Param("quizId") Integer quizId,
+            @Param("publishedOnly") boolean publishedOnly,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
 }

@@ -44,5 +44,31 @@ public interface QuestionRepository extends JpaRepository<Question, Integer> {
 
     @Query("SELECT q FROM Question q WHERE q.requiresManualGrading = true AND q.course.id = :courseId ORDER BY q.createdAt DESC, q.id DESC")
     List<Question> findManualGradingQuestionsByCourseId(@Param("courseId") Integer courseId);
+
+    @Query("SELECT q FROM Question q WHERE q.id = :questionId OR q.parentQuestion.id = :questionId ORDER BY q.version ASC, q.id ASC")
+    List<Question> findVersionLineage(@Param("questionId") Integer questionId);
+
+    @Query("SELECT q FROM Question q WHERE q.isBankQuestion = true AND (" +
+            "q.createdBy.id = :instructorId " +
+            "OR (q.course IS NOT NULL AND (q.course.instructor.id = :instructorId " +
+            "OR EXISTS (SELECT ci FROM CourseInstructor ci WHERE ci.course.id = q.course.id AND ci.instructor.id = :instructorId)))) " +
+            "ORDER BY q.createdAt DESC, q.id DESC")
+    List<Question> findBankQuestionsAccessibleByInstructorId(@Param("instructorId") Integer instructorId);
+
+    @Query("SELECT q FROM Question q WHERE (q.id = :rootId OR q.parentQuestion.id = :rootId) AND q.isLatest = true")
+    Optional<Question> findLatestVersionByRootId(@Param("rootId") Integer rootId);
+
+    @Query("SELECT q FROM Question q WHERE q.course.id = :courseId " +
+            "AND (:topic IS NULL OR LOWER(q.topic) = LOWER(:topic)) " +
+            "AND (:difficulty IS NULL OR LOWER(q.difficulty) = LOWER(:difficulty)) " +
+            "ORDER BY q.id ASC")
+    List<Question> findByCourseIdAndTopicAndDifficulty(@Param("courseId") Integer courseId,
+                                                      @Param("topic") String topic,
+                                                      @Param("difficulty") String difficulty);
+
+    @Query("SELECT DISTINCT q FROM Question q LEFT JOIN FETCH q.subtopics qs LEFT JOIN FETCH qs.subtopic " +
+           "WHERE q.course.id = :courseId AND q.isLatest = true AND q.requiresManualGrading = false " +
+           "AND NOT EXISTS (SELECT qq FROM QuizQuestion qq WHERE qq.question.id = q.id AND qq.quiz.isExam = true)")
+    List<Question> findAdaptiveEligibleQuestionsByCourseId(@Param("courseId") Integer courseId);
 }
 

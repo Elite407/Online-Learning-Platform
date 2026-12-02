@@ -42,6 +42,9 @@ public class OtpAuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final EmailService emailService;
+    private final SmsService smsService;
+    @Autowired
+    private SupabasePhoneAuth supabasePhoneAuth;
     private final TokenBlacklistService tokenBlacklistService;
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -51,12 +54,14 @@ public class OtpAuthService {
                           PasswordEncoder passwordEncoder,
                           JwtUtil jwtUtil,
                           EmailService emailService,
+                          SmsService smsService,
                           TokenBlacklistService tokenBlacklistService) {
         this.tokenRepository = tokenRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
         this.emailService = emailService;
+        this.smsService = smsService != null ? smsService : new SmsService();
         this.tokenBlacklistService = tokenBlacklistService != null ? tokenBlacklistService : new TokenBlacklistService();
     }
 
@@ -64,8 +69,17 @@ public class OtpAuthService {
                           UserRepository userRepository,
                           PasswordEncoder passwordEncoder,
                           JwtUtil jwtUtil,
+                          EmailService emailService,
+                          TokenBlacklistService tokenBlacklistService) {
+        this(tokenRepository, userRepository, passwordEncoder, jwtUtil, emailService, new SmsService(), tokenBlacklistService);
+    }
+
+    public OtpAuthService(TwoFactorTokenRepository tokenRepository,
+                          UserRepository userRepository,
+                          PasswordEncoder passwordEncoder,
+                          JwtUtil jwtUtil,
                           EmailService emailService) {
-        this(tokenRepository, userRepository, passwordEncoder, jwtUtil, emailService, new TokenBlacklistService());
+        this(tokenRepository, userRepository, passwordEncoder, jwtUtil, emailService, new SmsService(), new TokenBlacklistService());
     }
 
     // =========================================================================
@@ -81,6 +95,7 @@ public class OtpAuthService {
         }
 
         java.util.Optional<User> existingUserOpt = userRepository.findByEmail(cleanEmail);
+        String normalizedPhone = SmsService.normalizePhoneNumber(request.getPhoneNumber());
 
         User user;
         if (existingUserOpt.isPresent()) {
@@ -88,12 +103,25 @@ public class OtpAuthService {
             if ("active".equalsIgnoreCase(user.getAccountStatus())) {
                 throw new DuplicateEmailException("An account with this email already exists");
             }
+            requirePendingStudent(user);
+            if (normalizedPhone != null) {
+                Integer currentUserId = user.getId();
+                userRepository.findByPhoneNumber(normalizedPhone)
+                        .filter(other -> !other.getId().equals(currentUserId))
+                        .ifPresent(other -> {
+                            throw new IllegalArgumentException("An account with this mobile number already exists");
+                        });
+                user.setPhoneNumber(normalizedPhone);
+            }
             // Existing pending registration: update info
             user.setName(request.getName().trim());
             user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
             user.setRole("student");
             user = userRepository.save(user);
         } else {
+            if (normalizedPhone != null && userRepository.existsByPhoneNumber(normalizedPhone)) {
+                throw new IllegalArgumentException("An account with this mobile number already exists");
+            }
             // New user registered with 'pending' status until email is verified
             user = new User(
                     request.getName().trim(),
@@ -102,10 +130,12 @@ public class OtpAuthService {
                     "student",
                     "pending"
             );
+            user.setPhoneNumber(normalizedPhone);
             user = userRepository.save(user);
         }
 
         // Invalidate previous registration tokens for this user
+        requirePendingStudent(user);
         tokenRepository.invalidateAllForUserAndPurpose(user, PURPOSE_REGISTRATION);
 
         String otpCode = String.format("%06d", secureRandom.nextInt(1_000_000));
@@ -119,7 +149,7 @@ public class OtpAuthService {
         );
         tokenRepository.save(token);
 
-        printOtpBox("STUDENT REGISTRATION OTP", cleanEmail, otpCode);
+        logOtpDispatch("STUDENT REGISTRATION OTP", cleanEmail);
 
         // Send real email to recipient's inbox
         emailService.sendOtpEmail(cleanEmail, user.getName(), otpCode, "Student Account Verification", OTP_EXPIRY_MINUTES);
@@ -140,6 +170,7 @@ public class OtpAuthService {
             throw new IllegalArgumentException("Account is already verified and active. Please log in.");
         }
 
+        requirePendingStudent(user);
         tokenRepository.invalidateAllForUserAndPurpose(user, PURPOSE_REGISTRATION);
 
         String otpCode = String.format("%06d", secureRandom.nextInt(1_000_000));
@@ -153,7 +184,7 @@ public class OtpAuthService {
         );
         tokenRepository.save(token);
 
-        printOtpBox("STUDENT REGISTRATION OTP (RESEND)", cleanEmail, otpCode);
+        logOtpDispatch("STUDENT REGISTRATION OTP (RESEND)", cleanEmail);
 
         emailService.sendOtpEmail(cleanEmail, user.getName(), otpCode, "Student Account Verification", OTP_EXPIRY_MINUTES);
 
@@ -173,6 +204,7 @@ public class OtpAuthService {
             throw new IllegalArgumentException("Account is already verified and active. Please log in.");
         }
 
+        requirePendingStudent(user);
         TwoFactorToken token = tokenRepository.findLatestUnusedByUserAndPurpose(user, PURPOSE_REGISTRATION)
                 .orElseThrow(() -> new OtpInvalidException("No active registration verification code found. Please request a new code."));
 
@@ -226,10 +258,11 @@ public class OtpAuthService {
             throw new IllegalArgumentException("Email does not exist. The domain is invalid or cannot receive emails.");
         }
 
-        User user = userRepository.findByEmail(cleanEmail)
-                .orElseThrow(() -> new ResourceNotFoundException("Email does not exist. No account is registered with this email address."));
-
-        validateAccountStatus(user);
+        SendOtpResponse receipt = new SendOtpResponse(
+                "If your account is eligible, you will receive a reset code valid for " + OTP_EXPIRY_MINUTES + " minutes.",
+                maskEmail(cleanEmail));
+        User user = userRepository.findByEmail(cleanEmail).orElse(null);
+        if (user == null || !"active".equalsIgnoreCase(user.getAccountStatus())) return receipt;
 
         // Invalidate previous unused password reset tokens
         tokenRepository.invalidateAllForUserAndPurpose(user, PURPOSE_PASSWORD_RESET);
@@ -245,15 +278,12 @@ public class OtpAuthService {
         );
         tokenRepository.save(token);
 
-        printOtpBox("PASSWORD RESET OTP", cleanEmail, otpCode);
+        logOtpDispatch("PASSWORD RESET OTP", cleanEmail);
 
         // Send real email to recipient's inbox
         emailService.sendOtpEmail(cleanEmail, user.getName(), otpCode, "Password Reset", OTP_EXPIRY_MINUTES);
 
-        return new SendOtpResponse(
-                "OTP sent to your registered email address. It is valid for " + OTP_EXPIRY_MINUTES + " minutes.",
-                maskEmail(cleanEmail)
-        );
+        return receipt;
     }
 
     @Transactional(noRollbackFor = {OtpInvalidException.class, OtpExpiredException.class})
@@ -262,9 +292,115 @@ public class OtpAuthService {
         User user = userRepository.findByEmail(cleanEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("No account found with this email address"));
 
+        verifyOtpAndResetPassword(user, request.getOtpCode(), request.getNewPassword(), request.getConfirmPassword(), PURPOSE_PASSWORD_RESET);
+    }
+
+    // =========================================================================
+    // 1B. PASSWORD RESET VIA MOBILE SMS OTP
+    // =========================================================================
+
+    @Transactional
+    public void sendSignupPhoneCode(Integer studentId) {
+        User user = signupPhoneStudent(studentId);
+        if (!user.isPhoneVerified()) issueSms(user, "VERIFY_PHONE");
+    }
+
+    @Transactional(noRollbackFor = {OtpInvalidException.class, OtpExpiredException.class, org.springframework.web.server.ResponseStatusException.class})
+    public void verifySignupPhone(Integer studentId, String code) {
+        User user = signupPhoneStudent(studentId);
+        if (user.isPhoneVerified()) return;
+        consumeSupabaseCode(user, "VERIFY_PHONE", code);
+        user.setPhoneVerified(true);
+        userRepository.save(user);
+    }
+
+    private User signupPhoneStudent(Integer id) {
+        User user = userRepository.lockForPhoneVerification(id).orElseThrow();
+        if (!"student".equals(user.getRole()) || !"active".equalsIgnoreCase(user.getAccountStatus())
+                || user.getPhoneNumber() == null)
+            throw new AccountStatusException("Mobile verification requires an active student account with a phone number.");
+        return user;
+    }
+
+    private void issueSms(User user, String purpose) {
+        tokenRepository.invalidateAllForUserAndPurpose(user, "VERIFY_PHONE");
+        tokenRepository.invalidateAllForUserAndPurpose(user, "MOBILE_RESET");
+        String phone = internationalPhone(user.getPhoneNumber());
+        supabasePhoneAuth.send(phone, true);
+        LocalDateTime now = LocalDateTime.now();
+        tokenRepository.save(new TwoFactorToken(user, "000000", now, now.plusMinutes(OTP_EXPIRY_MINUTES), purpose));
+    }
+
+    @Transactional
+    public SendOtpResponse sendMobilePasswordResetOtp(String phoneNumber) {
+        String phone = SmsService.normalizePhoneNumber(phoneNumber);
+        if (phone == null || !phone.matches("^\\+?[1-9]\\d{7,14}$"))
+            throw new IllegalArgumentException("Please provide a valid mobile number with country code.");
+        userRepository.findByPhoneNumber(phone).filter(User::isPhoneVerified)
+                .filter(u -> "active".equalsIgnoreCase(u.getAccountStatus()))
+                .ifPresent(u -> {
+                    User locked = userRepository.lockForPhoneVerification(u.getId()).orElseThrow();
+                    if (locked.isPhoneVerified() && phone.equals(locked.getPhoneNumber())) issueSms(locked, "MOBILE_RESET");
+                });
+        return new SendOtpResponse("If eligible, you will receive a reset code.", null, maskPhone(phone));
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE,
+            noRollbackFor = {OtpInvalidException.class, OtpExpiredException.class, org.springframework.web.server.ResponseStatusException.class})
+    public void resetPasswordWithMobileOtp(ResetPasswordWithMobileOtpRequest request) {
+        User match = userRepository.findByPhoneNumber(SmsService.normalizePhoneNumber(request.getPhoneNumber()))
+                .filter(User::isPhoneVerified).orElseThrow(() -> new OtpInvalidException("Invalid or expired reset request."));
+        User user = userRepository.lockForPhoneVerification(match.getId()).orElseThrow();
+        if (!user.isPhoneVerified() || !java.util.Objects.equals(user.getPhoneNumber(), match.getPhoneNumber()))
+            throw new OtpInvalidException("Invalid or expired reset request.");
+        validateAccountStatus(user);
+        if (!request.getNewPassword().equals(request.getConfirmPassword()))
+            throw new IllegalArgumentException("New password and confirmation password do not match.");
+        consumeSupabaseCode(user, "MOBILE_RESET", request.getOtpCode());
+        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+        if (tokenBlacklistService != null) tokenBlacklistService.revokeAllUserTokens(user.getId());
+    }
+
+    private String internationalPhone(String phone) {
+        if (phone == null || !phone.matches("^\\+[1-9]\\d{7,14}$"))
+            throw new IllegalArgumentException("Use an international number starting with + and a country code.");
+        return phone;
+    }
+
+    private void consumeSupabaseCode(User user, String purpose, String code) {
+        TwoFactorToken challenge = tokenRepository.findLatestUnusedByUserAndPurpose(user, purpose)
+                .orElseThrow(() -> new OtpInvalidException("Invalid or expired code."));
+        if (challenge.isExpired() || challenge.getAttemptCount() >= MAX_ATTEMPTS)
+            throw new OtpInvalidException("Invalid or expired code.");
+        challenge.incrementAttempt();
+        tokenRepository.save(challenge);
+        supabasePhoneAuth.verify(internationalPhone(user.getPhoneNumber()), code);
+        challenge.setUsed(true);
+        tokenRepository.save(challenge);
+    }
+
+    private void verifyOtpAndResetPassword(User user, String otpCode, String newPassword, String confirmPassword, String purpose) {
         validateAccountStatus(user);
 
-        TwoFactorToken token = tokenRepository.findLatestUnusedByUserAndPurpose(user, PURPOSE_PASSWORD_RESET)
+        if (!newPassword.equals(confirmPassword)) {
+            throw new IllegalArgumentException("New password and confirmation password do not match.");
+        }
+
+        consumeCode(user, purpose, otpCode);
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+
+        if (tokenBlacklistService != null) {
+            tokenBlacklistService.revokeAllUserTokens(user.getId());
+        }
+
+        log.info("[OTP Auth] Password reset completed for account {}", user.getId());
+    }
+
+    // =========================================================================
+    private void consumeCode(User user, String purpose, String otpCode) {
+        TwoFactorToken token = tokenRepository.findLatestUnusedByUserAndPurpose(user, purpose)
                 .orElseThrow(() -> new OtpInvalidException("No active OTP found. Please request a new OTP first."));
 
         if (token.getAttemptCount() >= MAX_ATTEMPTS) {
@@ -278,30 +414,17 @@ public class OtpAuthService {
         }
 
         token.incrementAttempt();
-        if (!token.getOtpCode().equals(request.getOtpCode().trim())) {
+        if (!token.getOtpCode().equals(otpCode.trim())) {
             tokenRepository.save(token);
             int remaining = MAX_ATTEMPTS - token.getAttemptCount();
             throw new OtpInvalidException("Invalid OTP code. " + remaining + " attempt(s) remaining.");
         }
 
-        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
-            throw new IllegalArgumentException("New password and confirmation password do not match.");
-        }
-
         token.setUsed(true);
         tokenRepository.save(token);
 
-        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
-        userRepository.save(user);
-
-        if (tokenBlacklistService != null) {
-            tokenBlacklistService.revokeAllUserTokens(user.getId());
-        }
-
-        log.info("[OTP Auth] Password successfully reset via OTP for email: {}", cleanEmail);
     }
 
-    // =========================================================================
     // 2. LOGIN VIA EMAIL OTP (PASSWORDLESS AUTHENTICATION)
     // =========================================================================
 
@@ -326,7 +449,7 @@ public class OtpAuthService {
         );
         tokenRepository.save(token);
 
-        printOtpBox("LOGIN AUTHENTICATION OTP", cleanEmail, otpCode);
+        logOtpDispatch("LOGIN AUTHENTICATION OTP", cleanEmail);
 
         // Send real email to recipient's inbox
         emailService.sendOtpEmail(cleanEmail, user.getName(), otpCode, "Login Authentication", OTP_EXPIRY_MINUTES);
@@ -414,6 +537,11 @@ public class OtpAuthService {
     // HELPER METHODS
     // =========================================================================
 
+    private void requirePendingStudent(User user) {
+        if (!"student".equals(user.getRole()) || !"pending".equalsIgnoreCase(user.getAccountStatus()))
+            throw new AccountStatusException("Student registration is unavailable for this account");
+    }
+
     private void validateAccountStatus(User user) {
         String status = user.getAccountStatus();
         if ("pending".equalsIgnoreCase(status)) {
@@ -425,12 +553,12 @@ public class OtpAuthService {
         }
     }
 
-    private void printOtpBox(String title, String email, String otpCode) {
-        log.info("=============================================================");
-        log.info("  [{}] Email : {}", title, email);
-        log.info("  [{}] OTP   : {}", title, otpCode);
-        log.info("  [{}] Expiry: {} minutes", title, OTP_EXPIRY_MINUTES);
-        log.info("=============================================================");
+    private void logOtpDispatch(String title, String email) {
+        // OTP values are authentication secrets and must never be written to logs.
+        // Mask the recipient as well so operational logs retain useful context
+        // without exposing the full account identifier.
+        log.info("[OTP Auth] {} dispatched to {} (expires in {} minutes)",
+                title, maskEmail(email), OTP_EXPIRY_MINUTES);
     }
 
     private String maskEmail(String email) {
@@ -442,6 +570,15 @@ public class OtpAuthService {
             return local.charAt(0) + "***@" + domain;
         }
         return local.substring(0, 2) + "***@" + domain;
+    }
+
+    private String maskPhone(String phoneNumber) {
+        if (phoneNumber == null || phoneNumber.length() < 4) return "***";
+        int keepPrefix = phoneNumber.startsWith("+") ? 3 : 2;
+        if (phoneNumber.length() <= keepPrefix + 2) {
+            return "***" + phoneNumber.substring(phoneNumber.length() - 2);
+        }
+        return phoneNumber.substring(0, keepPrefix) + "****" + phoneNumber.substring(phoneNumber.length() - 2);
     }
 
     private boolean isDomainDeliverable(String email) {

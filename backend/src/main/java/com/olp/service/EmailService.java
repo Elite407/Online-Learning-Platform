@@ -33,16 +33,56 @@ public class EmailService {
     @Value("${spring.mail.username:}")
     private String senderEmail;
 
+    @Value("${app.mail.fail-on-unconfigured:false}")
+    private boolean failOnUnconfigured = false;
+
     public EmailService(JavaMailSender mailSender) {
         this.mailSender = mailSender;
+    }
+
+    public boolean isSmtpConfigured() {
+        return senderEmail != null && !senderEmail.isBlank();
+    }
+
+    public void setSenderEmail(String senderEmail) {
+        this.senderEmail = senderEmail;
+    }
+
+    public void setFailOnUnconfigured(boolean failOnUnconfigured) {
+        this.failOnUnconfigured = failOnUnconfigured;
     }
 
     /**
      * Sends an OTP code to the user's real email address.
      */
-    public void sendOtpEmail(String toEmail, String name, String otpCode, String purpose, int expiryMinutes) {
+    public void sendRefundDecisionEmail(String to, String name, String course, String order, String decision, String reason, BigDecimal amount) {
         if (senderEmail == null || senderEmail.isBlank()) {
+            log.warn("Refund decision email not sent: mail sender is not configured.");
+            return;
+        }
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(to);
+            helper.setSubject("Refund request " + decision + " — Focotech");
+            String text = "Hello " + name + ",\nYour refund request for " + course + " (" + order + ") was " + decision
+                + ".\nAdministrator reason: " + reason + "\n"
+                + ("approved".equals(decision) ? "Your refund of INR " + amount.toPlainString() + " has been processed." : "Your payment and course access remain unchanged.");
+            helper.setText(text, false);
+            mailSender.send(message);
+        } catch (Exception e) {
+            log.error("Refund decision email delivery failed for order {}", order, e);
+        }
+    }
+
+    public void sendOtpEmail(String toEmail, String name, String otpCode, String purpose, int expiryMinutes) {
+        if (!isSmtpConfigured()) {
             log.warn("[EmailService] No SMTP username configured in application.properties. Email not dispatched to SMTP network.");
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException(
+                        "Email delivery service is currently not configured. Please contact system administrator.", false);
+            }
             return;
         }
 
@@ -466,7 +506,7 @@ public class EmailService {
                               </p>
                               
                               <p style="margin: 0 0 18px 0; font-size: 14px; line-height: 22px; color: #443e3a;">
-                                Your refund request for <strong style="color: #1e1b19;">"%s"</strong> has been processed successfully under our 100%% Money-Back Guarantee policy.
+                                Your refund request for <strong style="color: #1e1b19;">"%s"</strong> has been processed successfully. The approved amount is shown below.
                               </p>
 
                               <!-- Embedded Full Official Refund Credit Note Card -->
@@ -545,7 +585,7 @@ public class EmailService {
                                 <tr>
                                   <td>
                                     <p style="margin: 0; font-size: 12px; line-height: 18px; color: #5a524c;">
-                                      <strong style="color: #1e1b19;">Bank Credit Timeline:</strong> The refund of <strong>₹%s</strong> has been issued back to your original payment method. Depending on your bank or UPI provider, it will reflect within 1&ndash;3 business days.
+                                      <strong style="color: #1e1b19;">Refund details:</strong> Your approved refund of <strong>₹%s</strong> has been recorded. View the payment-source breakdown in your account.
                                     </p>
                                   </td>
                                 </tr>
@@ -779,7 +819,7 @@ public class EmailService {
                     </table>
                     <div style="background: #faf7f4; padding: 12px; border-radius: 8px; font-size: 12px; margin-bottom: 20px;">
                       <strong>Reason for Refund:</strong> %s<br>
-                      <strong>Credit Timeline:</strong> Refund credited back to original payment source (1&ndash;3 business days).
+                      <strong>Refund details:</strong> View the payment-source breakdown and refund status in your account.
                     </div>
                     <div style="margin-top: 20px; padding-top: 16px; border-top: 1px dashed #e8dcd5; font-size: 11px; color: #8e8076; text-align: center;">
                       Official Computer-Generated Credit Note &bull; Authorized by Focotech Refund Subsystem.
@@ -941,6 +981,85 @@ public class EmailService {
         }
     }
 
+    /**
+     * Step 5 / FR-I70: Sends a general platform notification email (announcements, replies, deadlines, etc.).
+     * Never throws exceptions so in-app notification persistence is never blocked by SMTP issues.
+     */
+    public void sendNotificationEmail(
+            String toEmail,
+            String recipientName,
+            String type,
+            String title,
+            String messageText,
+            String link) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        String displayName = (recipientName != null && !recipientName.isBlank()) ? recipientName.trim() : toEmail;
+        String safeType = (type != null && !type.isBlank()) ? type.trim().toUpperCase() : "NOTIFICATION";
+        String safeTitle = (title != null && !title.isBlank()) ? title.trim() : "New Platform Notification";
+        String safeMessage = (messageText != null) ? messageText.trim() : "";
+
+        log.info("[EmailService] Notification email queued for {} [{}] - {}", toEmail, safeType, safeTitle);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage mimeMessage = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Focotech [" + safeType + "]: " + safeTitle);
+
+            String linkBlock = (link != null && !link.isBlank())
+                    ? "<div style=\"margin-top: 20px;\"><a href=\"" + escapeHtml(link.trim())
+                            + "\" style=\"background-color: #ff5a36; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 13px; display: inline-block;\">View in Portal</a></div>"
+                    : "";
+
+            String html = """
+                    <!DOCTYPE html>
+                    <html lang="en">
+                    <head><meta charset="UTF-8"><title>%s</title></head>
+                    <body style="margin: 0; padding: 0; background-color: #f7f4f1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="background-color: #f7f4f1; padding: 36px 16px;">
+                        <tr>
+                          <td align="center">
+                            <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="max-width: 520px; background-color: #ffffff; border-radius: 12px; border: 1px solid #e8e2dc; padding: 32px;">
+                              <tr>
+                                <td>
+                                  <div style="font-size: 11px; font-weight: 700; color: #ff5a36; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px;">%s</div>
+                                  <h2 style="color: #1e1b19; margin: 0 0 12px 0; font-size: 20px;">%s</h2>
+                                  <p style="color: #5a524c; font-size: 14px; margin: 0 0 12px 0;">Hello %s,</p>
+                                  <p style="color: #443e3a; font-size: 14px; line-height: 22px; white-space: pre-wrap;">%s</p>
+                                  %s
+                                  <p style="color: #8a817a; font-size: 12px; margin-top: 28px; border-top: 1px solid #eee7e2; padding-top: 14px;">Focotech Notification Centre</p>
+                                </td>
+                              </tr>
+                            </table>
+                          </td>
+                        </tr>
+                      </table>
+                    </body>
+                    </html>
+                    """.formatted(
+                    escapeHtml(safeTitle),
+                    escapeHtml(safeType),
+                    escapeHtml(safeTitle),
+                    escapeHtml(displayName),
+                    escapeHtml(safeMessage),
+                    linkBlock);
+
+            helper.setText(html, true);
+            mailSender.send(mimeMessage);
+            log.info("[EmailService] Notification email sent to: {}", toEmail);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send notification email via SMTP ({}), continuing.", e.getMessage());
+        }
+    }
+
     private String buildCourseAssociationDecisionHtml(
             String displayName,
             String courseTitle,
@@ -987,6 +1106,134 @@ public class EmailService {
      * Sends an email notification to an instructor when their course review decision is made
      * (approved, rejected, or changes requested) by an administrator (FR-I71).
      */
+    /**
+     * Sends an email notification to an instructor when their registration is approved or rejected (FR-A03).
+     */
+    /**
+     * Sends an account creation invite email with the initial password (FR-A02, ADM-021).
+     */
+    public void sendAccountCreatedEmail(String toEmail, String name, String role, String initialPassword) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        String displayName = (name != null && !name.isBlank()) ? name.trim() : toEmail;
+        String safeRole = (role != null && !role.isBlank()) ? role.trim().toLowerCase() : "user";
+
+        log.info("[EmailService] Dispatched Account Created Email to {} (role={})", toEmail, safeRole);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Your Focotech " + safeRole + " account has been created");
+
+            String html = "<div style=\"font-family: Arial, sans-serif; color: #333;\">"
+                    + "<h2>Welcome to Focotech</h2>"
+                    + "<p>Hello " + escapeHtml(displayName) + ",</p>"
+                    + "<p>An administrator has created a <strong>" + escapeHtml(safeRole) + "</strong> account for you.</p>"
+                    + "<p><strong>Temporary Password:</strong> <code>" + escapeHtml(initialPassword) + "</code></p>"
+                    + "<p>Please sign in and change your password right away.</p>"
+                    + "<p>Best regards,<br/>The Focotech Team</p>"
+                    + "</div>";
+            helper.setText(html, true);
+
+            mailSender.send(message);
+            log.info("[EmailService] Account created email sent to: {}", toEmail);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send account created email via SMTP ({}), continuing.", e.getMessage());
+        }
+    }
+     /**
+     * Notifies an instructor when they are assigned, reassigned, or removed from a course (FR-A10, ADM-025).
+     */
+    public void sendCourseInstructorChangeEmail(
+            String toEmail,
+            String instructorName,
+            String courseTitle,
+            String action,
+            String details) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        String displayName = (instructorName != null && !instructorName.isBlank()) ? instructorName.trim() : toEmail;
+        String safeCourseTitle = (courseTitle != null && !courseTitle.isBlank()) ? courseTitle.trim() : "Course";
+        String safeAction = (action != null && !action.isBlank()) ? action.trim().toUpperCase() : "UPDATED";
+
+        log.info("[EmailService] Dispatched Course Instructor {} Notification to {} for Course '{}'",
+                safeAction, toEmail, safeCourseTitle);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Course Instructor Update: " + safeCourseTitle + " (" + safeAction + ")");
+
+            String html = "<div style=\"font-family: Arial, sans-serif; color: #333;\">"
+                    + "<h2>Course Instructor Assignment Update</h2>"
+                    + "<p>Hello " + escapeHtml(displayName) + ",</p>"
+                    + "<p><strong>Course:</strong> " + escapeHtml(safeCourseTitle) + "</p>"
+                    + "<p>" + escapeHtml(details != null ? details : "Your instructor assignment has been updated.") + "</p>"
+                    + "<p>Best regards,<br/>The Focotech Team</p>"
+                    + "</div>";
+            helper.setText(html, true);
+
+            mailSender.send(message);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send course instructor change email to {} ({}), continuing.",
+                    toEmail, e.getMessage());
+        }
+    }
+    public void sendInstructorApprovalEmail(String toEmail, String instructorName, boolean approved) {
+        if (toEmail == null || toEmail.isBlank()) {
+            return;
+        }
+        String displayName = (instructorName != null && !instructorName.isBlank()) ? instructorName.trim() : toEmail;
+        String decisionLabel = approved ? "Approved" : "Rejected";
+
+        log.info("[EmailService] Dispatched Instructor Application {} Notification to {}", decisionLabel, toEmail);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Instructor Application " + decisionLabel + " — Focotech");
+
+            String statusText = approved
+                    ? "Congratulations! Your instructor application has been approved. You can now sign in and start creating courses."
+                    : "Thank you for applying to teach on Focotech. Unfortunately, your instructor application was not approved at this time.";
+            String html = "<div style=\"font-family: Arial, sans-serif; color: #333;\">"
+                    + "<h2>Instructor Application " + decisionLabel + "</h2>"
+                    + "<p>Hello " + escapeHtml(displayName) + ",</p>"
+                    + "<p>" + statusText + "</p>"
+                    + "<p>Best regards,<br/>The Focotech Team</p>"
+                    + "</div>";
+            helper.setText(html, true);
+
+            mailSender.send(message);
+            log.info("[EmailService] Instructor {} email sent to: {}", decisionLabel.toLowerCase(), toEmail);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send instructor {} email via SMTP ({}), continuing.",
+                    decisionLabel.toLowerCase(), e.getMessage());
+        }
+    }
     public void sendCourseReviewDecisionEmail(
             String toEmail,
             String instructorName,
@@ -1106,8 +1353,12 @@ public class EmailService {
      * Sends a password reset link to the user's real email address.
      */
     public void sendPasswordResetLinkEmail(String toEmail, String name, String resetLink, int expiryMinutes) {
-        if (senderEmail == null || senderEmail.isBlank()) {
+        if (!isSmtpConfigured()) {
             log.warn("[EmailService] No SMTP username configured. Dispatching reset link to log stream: {}", resetLink);
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException(
+                        "Email delivery service is currently not configured. Please contact system administrator.", false);
+            }
             return;
         }
 
@@ -1124,8 +1375,14 @@ public class EmailService {
 
             mailSender.send(message);
             log.info("[EmailService] Successfully sent password reset link email to: {}", toEmail);
+        } catch (org.springframework.mail.MailSendException e) {
+            log.error("[EmailService] SMTP delivery rejection for {}: {}", toEmail, e.getMessage());
+            throw new com.olp.exception.MailDeliveryException("Email delivery failed: mail server rejected the recipient address.", e);
         } catch (Exception e) {
             log.warn("[EmailService] Failed to dispatch email via SMTP (will continue with link logged): {}", e.getMessage());
+            if (failOnUnconfigured) {
+                throw new com.olp.exception.MailDeliveryException("Email delivery failed: " + e.getMessage(), e);
+            }
         }
     }
 
@@ -1321,5 +1578,154 @@ public class EmailService {
         } catch (Exception e) {
             log.warn("[EmailService] Failed to dispatch video processing notification to {}: {}", toEmail, e.getMessage());
         }
+    }
+
+    /**
+     * Sends an official subscription confirmation email with plan details, duration, pricing, and renewal terms.
+     */
+    public void sendSubscriptionConfirmationEmail(String toEmail, String name, String courseTitle,
+                                                  String planName, Integer durationMonths,
+                                                  BigDecimal monthlyPrice, BigDecimal totalAmount,
+                                                  String nextRenewalDate, String paymentMethodSummary,
+                                                  String subscriptionId) {
+        String displayName = (name != null && !name.isBlank()) ? name.trim() : toEmail;
+        log.info("[EmailService] Dispatched Subscription Confirmation Email to {} for Course '{}' (SubId: {}, Plan: {}, Total: ₹{})",
+                toEmail, courseTitle, subscriptionId, planName, totalAmount);
+
+        if (senderEmail == null || senderEmail.isBlank()) {
+            return;
+        }
+
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(senderEmail, "Focotech");
+            helper.setTo(toEmail);
+            helper.setSubject("Subscription Confirmed: " + courseTitle + " (" + (planName != null ? planName : "Active Plan") + ")");
+
+            String html = buildSubscriptionConfirmationHtml(displayName, toEmail, courseTitle, planName,
+                    durationMonths, monthlyPrice, totalAmount, nextRenewalDate, paymentMethodSummary, subscriptionId);
+            helper.setText(html, true);
+
+            mailSender.send(message);
+            log.info("[EmailService] Subscription confirmation email sent successfully to {}", toEmail);
+        } catch (Exception e) {
+            log.warn("[EmailService] Failed to send subscription confirmation email via SMTP ({}), continuing transaction.", e.getMessage());
+        }
+    }
+
+    private String buildSubscriptionConfirmationHtml(String name, String toEmail, String courseTitle,
+                                                     String planName, Integer durationMonths,
+                                                     BigDecimal monthlyPrice, BigDecimal totalAmount,
+                                                     String nextRenewalDate, String paymentMethodSummary,
+                                                     String subscriptionId) {
+        String safePlan = (planName != null && !planName.isBlank()) ? planName : "Monthly Plan";
+        int duration = (durationMonths != null && durationMonths > 0) ? durationMonths : 1;
+        BigDecimal mPrice = (monthlyPrice != null) ? monthlyPrice : new BigDecimal("499.00");
+        BigDecimal tPrice = (totalAmount != null) ? totalAmount : mPrice.multiply(BigDecimal.valueOf(duration));
+        String method = (paymentMethodSummary != null && !paymentMethodSummary.isBlank()) ? paymentMethodSummary : "Saved Method";
+        String renewalDate = (nextRenewalDate != null && nextRenewalDate.length() >= 10) ? nextRenewalDate.substring(0, 10) : "In 30 days";
+        String subId = (subscriptionId != null) ? subscriptionId : "sub_active";
+
+        return """
+                <!DOCTYPE html>
+                <html lang="en">
+                <head>
+                  <meta charset="UTF-8">
+                  <title>Subscription Confirmation</title>
+                </head>
+                <body style="margin: 0; padding: 0; background-color: #f7f4f1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="background-color: #f7f4f1; padding: 36px 12px;">
+                    <tr>
+                      <td align="center">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="max-width: 580px; background-color: #ffffff; border-radius: 14px; border: 1px solid #e8e2dc; box-shadow: 0 4px 20px rgba(30, 27, 25, 0.05); overflow: hidden;">
+                          <tr>
+                            <td style="background-color: #ff5a36; height: 4px;"></td>
+                          </tr>
+                          <tr>
+                            <td style="padding: 28px 32px 8px 32px; text-align: left;">
+                              <div style="font-size: 22px; font-weight: 800; letter-spacing: -0.5px; color: #1e1b19;">
+                                FOCO<span style="color: #ff5a36;">TECH</span>
+                              </div>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style="padding: 12px 32px 28px 32px;">
+                              <h1 style="margin: 0 0 10px 0; font-size: 22px; font-weight: 800; color: #1e1b19;">
+                                Subscription Activated! 🎉
+                              </h1>
+                              <p style="margin: 0 0 14px 0; font-size: 14px; line-height: 22px; color: #443e3a;">
+                                Hello, <strong style="color: #1e1b19;">%s</strong>
+                              </p>
+                              <p style="margin: 0 0 18px 0; font-size: 14px; line-height: 22px; color: #443e3a;">
+                                Your subscription for <strong style="color: #1e1b19;">"%s"</strong> has been successfully configured. Full course access is active on your student dashboard.
+                              </p>
+
+                              <div style="background-color: #fbf8f5; border: 1px solid #ebdcd1; border-radius: 10px; padding: 18px 20px; margin: 18px 0;">
+                                <table style="width: 100%%; font-size: 13px; line-height: 22px; border-collapse: collapse;">
+                                  <tr>
+                                    <td style="padding: 4px 0; color: #786f68; font-weight: 600;">Selected Plan:</td>
+                                    <td style="padding: 4px 0; font-weight: 700; color: #1e1b19; text-align: right;">%s (%d Month%s)</td>
+                                  </tr>
+                                  <tr>
+                                    <td style="padding: 4px 0; color: #786f68; font-weight: 600;">Monthly Price:</td>
+                                    <td style="padding: 4px 0; font-weight: 700; color: #1e1b19; text-align: right;">&#8377;%s / month (incl. GST)</td>
+                                  </tr>
+                                  <tr>
+                                    <td style="padding: 4px 0; color: #786f68; font-weight: 600;">Total Plan Cost:</td>
+                                    <td style="padding: 4px 0; font-weight: 800; color: #ff5a36; text-align: right;">&#8377;%s</td>
+                                  </tr>
+                                  <tr>
+                                    <td style="padding: 4px 0; color: #786f68; font-weight: 600;">Subscription Ref:</td>
+                                    <td style="padding: 4px 0; font-family: monospace; color: #1e1b19; text-align: right;">%s</td>
+                                  </tr>
+                                  <tr>
+                                    <td style="padding: 4px 0; color: #786f68; font-weight: 600;">Payment Method:</td>
+                                    <td style="padding: 4px 0; font-weight: 600; color: #1e1b19; text-align: right;">%s</td>
+                                  </tr>
+                                  <tr>
+                                    <td style="padding: 4px 0; color: #786f68; font-weight: 600;">Next Renewal Due:</td>
+                                    <td style="padding: 4px 0; font-weight: 700; color: #0284c7; text-align: right;">%s</td>
+                                  </tr>
+                                </table>
+                              </div>
+
+                              <div style="background-color: #fff9f6; border-left: 4px solid #ff5a36; border-radius: 4px; padding: 12px 16px; margin: 18px 0; font-size: 12px; line-height: 18px; color: #5a4b41;">
+                                <strong style="color: #ff5a36;">Transparency & Renewal Terms:</strong><br/>
+                                &bull; <strong>No Automatic Unattended Debit:</strong> Each renewal cycle requires your authenticated manual approval before funds are debited.<br/>
+                                &bull; <strong>Advance Notice:</strong> You will receive a notification in your inbox at least 24 hours prior to your renewal date.<br/>
+                                &bull; <strong>Cancel Anytime:</strong> You may cancel this subscription anytime from your Student Dashboard before the renewal date with zero penalties.<br/>
+                                &bull; <strong>Refund Guarantee:</strong> 30-day money-back eligibility to your original payment method.
+                              </div>
+
+                              <p style="margin: 20px 0 0 0; font-size: 13px; line-height: 20px; color: #685b53;">
+                                Manage or review your subscription anytime under the <strong>Subscriptions</strong> tab in your Student Dashboard.
+                              </p>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style="background-color: #faf6f2; padding: 16px 32px; text-align: center; font-size: 11px; color: #8c7e75; border-top: 1px solid #f0dfd3;">
+                              &copy; 2026 FOCOTECH Online Learning Technologies Pvt. Ltd. All rights reserved.
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                  </table>
+                </body>
+                </html>
+                """.formatted(
+                name,
+                courseTitle,
+                safePlan,
+                duration,
+                duration > 1 ? "s" : "",
+                mPrice.toPlainString(),
+                tPrice.toPlainString(),
+                subId,
+                method,
+                renewalDate
+        );
     }
 }

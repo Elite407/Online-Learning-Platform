@@ -143,9 +143,9 @@ jobs:
 
       - name: Initialize PostgreSQL Test Database with Schema, Indexes and Seed
         run: |
-          echo "Applying 01-schema.sql..."
+          echo "Applying canonical 01-schema.sql..."
           PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/01-schema.sql
-          echo "Applying 02-indexes.sql..."
+          echo "Applying canonical 02-indexes.sql..."
           PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/02-indexes.sql
           echo "Applying 03-seed.sql..."
           PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -d olp_test -f db/03-seed.sql
