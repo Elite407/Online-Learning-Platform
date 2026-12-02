@@ -32,6 +32,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final TokenBlacklistService tokenBlacklistService;
     private final UserSecurityIdentityCache userCache;
 
+    /** ADM-027 (FR-A04): Optional repository to load granular PERM_* authorities for sub_admin accounts. */
+    @Autowired(required = false)
+    private com.olp.repository.UserAdminPermissionRepository userAdminPermissionRepository;
+
     @Autowired
     public JwtAuthenticationFilter(
             JwtUtil jwtUtil,
@@ -107,7 +111,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String purpose = jwtUtil.getPurposeFromToken(token);
-        if (!"ACCESS".equals(purpose) || !java.util.Set.of("student", "instructor", "admin").contains(role)) {
+        // ADM-027 (FR-A04): Allow sub_admin alongside student, instructor, and admin
+        if (!"ACCESS".equals(purpose) || !java.util.Set.of("student", "instructor", "admin", "sub_admin").contains(role)) {
             SecurityContextHolder.clearContext();
             writeUnauthorized(response, "A login token is required");
             return;
@@ -146,13 +151,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         // 5. Set the authentication in Spring Security's context.
-        // The "ROLE_" prefix is a Spring Security convention.
-        // Person 3 uses @PreAuthorize("hasRole('instructor')") — Spring adds the prefix
-        // automatically.
+        // ADM-027 (FR-A04): Attach granular PERM_* authorities for sub_admin users
+        java.util.List<SimpleGrantedAuthority> authorities = new java.util.ArrayList<>();
+        authorities.add(new SimpleGrantedAuthority("ROLE_" + user.getRole()));
+        if ("sub_admin".equalsIgnoreCase(user.getRole()) && userAdminPermissionRepository != null) {
+            userAdminPermissionRepository.findByUserId(user.getId())
+                    .forEach(p -> authorities.add(new SimpleGrantedAuthority("PERM_" + p.getPermission())));
+        }
+
         UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                 user,
                 null,
-                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole())));
+                authorities);
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
@@ -167,7 +177,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      */
     private void assertAccountActive(User user) {
         String status = user.getAccountStatus();
-        if ("suspended".equalsIgnoreCase(status)) {
+        // ADM-033: Immediately reject JWTs belonging to soft-deleted accounts
+        if (user.isDeleted() || "deleted".equalsIgnoreCase(status)) {
+            throw new AccountStatusException("This account has been deleted");
+        } else if ("suspended".equalsIgnoreCase(status)) {
             throw new AccountStatusException("Your account has been suspended. Please contact support");
         } else if ("pending".equalsIgnoreCase(status)) {
             throw new AccountStatusException(

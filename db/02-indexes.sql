@@ -7,6 +7,13 @@
 -- (The UNIQUE constraint on email already creates an implicit index,
 --  so we do NOT need a separate index on users.email)
 CREATE INDEX IF NOT EXISTS idx_users_phone_number ON users(phone_number);
+-- ADM-033 (FR-A02): Fast filtering of active vs soft-deleted users
+CREATE INDEX IF NOT EXISTS idx_users_is_deleted ON users(is_deleted);
+-- ADM-027 (FR-A04): Lookup granted permissions for sub_admin authentication
+CREATE INDEX IF NOT EXISTS idx_user_admin_permissions_user_id ON user_admin_permissions(user_id);
+-- ADM-032 / ADM-034 / ADM-048: Indexes for platform settings and integration lookups
+CREATE INDEX IF NOT EXISTS idx_platform_settings_category ON platform_settings(category);
+CREATE INDEX IF NOT EXISTS idx_integration_configs_type ON integration_configs(integration_type);
 
 -- courses: list all courses by a specific instructor
 CREATE INDEX idx_courses_instructor_id ON courses(instructor_id);

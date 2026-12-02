@@ -186,8 +186,11 @@ public class AuthService {
         }
 
         // 3. Verify account status
+        // ADM-033: Block soft-deleted/anonymized accounts from logging in
         String status = user.getAccountStatus();
-        if ("pending".equalsIgnoreCase(status)) {
+        if (user.isDeleted() || "deleted".equalsIgnoreCase(status)) {
+            throw new com.olp.exception.AccountStatusException("This account has been deleted");
+        } else if ("pending".equalsIgnoreCase(status)) {
             throw new com.olp.exception.AccountStatusException(
                     "Awaiting admin approval: Your instructor account is pending administrator approval");
         } else if ("suspended".equalsIgnoreCase(status)) {
@@ -255,7 +258,10 @@ public class AuthService {
         User user;
         if (existingUser.isPresent()) {
             user = existingUser.get();
-            if ("pending".equalsIgnoreCase(user.getAccountStatus())) {
+            // ADM-033: Block soft-deleted accounts from Google OAuth login
+            if (user.isDeleted() || "deleted".equalsIgnoreCase(user.getAccountStatus())) {
+                throw new AccountStatusException("This account has been deleted");
+            } else if ("pending".equalsIgnoreCase(user.getAccountStatus())) {
                 throw new AccountStatusException("Awaiting admin approval");
             } else if ("suspended".equalsIgnoreCase(user.getAccountStatus())) {
                 throw new com.olp.exception.AccountStatusException(
@@ -295,7 +301,10 @@ public class AuthService {
                 .orElseThrow(() -> new ResourceNotFoundException("No account found with this email address"));
 
         String status = user.getAccountStatus();
-        if ("suspended".equalsIgnoreCase(status)) {
+        // ADM-033: Block soft-deleted accounts from password reset
+        if (user.isDeleted() || "deleted".equalsIgnoreCase(status)) {
+            throw new AccountStatusException("This account has been deleted");
+        } else if ("suspended".equalsIgnoreCase(status)) {
             throw new AccountStatusException("Your account has been suspended. Please contact support");
         } else if ("rejected".equalsIgnoreCase(status)) {
             throw new AccountStatusException("Your instructor application was rejected");

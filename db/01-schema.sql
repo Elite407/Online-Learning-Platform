@@ -45,13 +45,17 @@ CREATE TABLE users (
     password_hash   VARCHAR(255) NOT NULL,
     role            VARCHAR(20)  NOT NULL,
     account_status  VARCHAR(20)  NOT NULL DEFAULT 'active',
+    -- ADM-033 (FR-A02): Track soft-deleted and anonymized user accounts
+    is_deleted      BOOLEAN      NOT NULL DEFAULT FALSE,
+    deleted_at      TIMESTAMP,
     created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
 
     -- Enforce that role is one of the allowed values
-    CONSTRAINT chk_users_role CHECK (role IN ('student', 'instructor', 'admin')),
+    -- ADM-027 (FR-A04): Include sub_admin for delegated permission-scoped administration
+    CONSTRAINT chk_users_role CHECK (role IN ('student', 'instructor', 'admin', 'sub_admin')),
 
     -- Enforce account lifecycle status
-    CONSTRAINT chk_users_account_status CHECK (account_status IN ('active', 'pending', 'suspended', 'rejected'))
+    CONSTRAINT chk_users_account_status CHECK (account_status IN ('active', 'pending', 'suspended', 'rejected', 'deleted'))
 );
 
 -- Why VARCHAR for role instead of ENUM?
@@ -1866,4 +1870,43 @@ CREATE TABLE IF NOT EXISTS student_leaderboard_preferences (
     use_alias  BOOLEAN     NOT NULL DEFAULT FALSE,
     alias_name VARCHAR(40),
     updated_at TIMESTAMP   NOT NULL DEFAULT NOW()
+);
+
+-- =========================
+-- ADM-027 / FR-A04: Granular Admin & Sub-Admin Permissions
+-- =========================
+CREATE TABLE IF NOT EXISTS user_admin_permissions (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    permission  VARCHAR(80) NOT NULL,
+    granted_by  INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMP   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_user_admin_permission UNIQUE (user_id, permission)
+);
+
+-- =========================
+-- ADM-032 / ADM-034 / ADM-048: Platform Settings, Privacy Compliance & Integrations
+-- =========================
+CREATE TABLE IF NOT EXISTS platform_settings (
+    id            SERIAL PRIMARY KEY,
+    setting_key   VARCHAR(100) NOT NULL UNIQUE,
+    setting_value TEXT         NOT NULL,
+    category      VARCHAR(50)  NOT NULL DEFAULT 'GENERAL',
+    description   VARCHAR(255),
+    updated_by    INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    updated_at    TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS integration_configs (
+    id                SERIAL PRIMARY KEY,
+    integration_type  VARCHAR(50)  NOT NULL UNIQUE,
+    provider_name     VARCHAR(100) NOT NULL,
+    enabled           BOOLEAN      NOT NULL DEFAULT TRUE,
+    endpoint_url      VARCHAR(500),
+    config_json       TEXT,
+    masked_api_key    VARCHAR(100),
+    status            VARCHAR(30)  NOT NULL DEFAULT 'CONFIGURED',
+    last_checked_at   TIMESTAMP,
+    updated_by        INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    updated_at        TIMESTAMP    NOT NULL DEFAULT NOW()
 );
