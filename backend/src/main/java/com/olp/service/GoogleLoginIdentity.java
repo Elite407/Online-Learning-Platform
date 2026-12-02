@@ -14,7 +14,7 @@ class GoogleLoginIdentity {
     private final String audience;
 
     @org.springframework.beans.factory.annotation.Autowired
-    GoogleLoginIdentity(@Value("${app.google.client-id:507577176126-kqjfjqqhsh8fc38gb8t5kpejielav77s.apps.googleusercontent.com}") String audience) {
+    GoogleLoginIdentity(@Value("${app.google.client-id:${GOOGLE_CLIENT_ID:}}") String audience) {
         this(audience, NimbusJwtDecoder.withJwkSetUri("https://www.googleapis.com/oauth2/v3/certs").build());
     }
 
@@ -26,6 +26,10 @@ class GoogleLoginIdentity {
     record Identity(String email, String name) {}
 
     Identity verify(GoogleAuthRequest request) {
+        if (audience == null || audience.isBlank()) {
+            throw new InvalidCredentialsException(
+                    "Google sign-in is not configured on the server. Set GOOGLE_CLIENT_ID to the Web client ID used by the frontend.");
+        }
         String credential = request.getIdToken();
         if (credential == null || credential.isBlank() || credential.length() > 8192) throw invalid();
         try {

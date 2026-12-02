@@ -45,13 +45,17 @@ CREATE TABLE users (
     password_hash   VARCHAR(255) NOT NULL,
     role            VARCHAR(20)  NOT NULL,
     account_status  VARCHAR(20)  NOT NULL DEFAULT 'active',
+    -- ADM-033 (FR-A02): Track soft-deleted and anonymized user accounts
+    is_deleted      BOOLEAN      NOT NULL DEFAULT FALSE,
+    deleted_at      TIMESTAMP,
     created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
 
     -- Enforce that role is one of the allowed values
-    CONSTRAINT chk_users_role CHECK (role IN ('student', 'instructor', 'admin')),
+    -- ADM-027 (FR-A04): Include sub_admin for delegated permission-scoped administration
+    CONSTRAINT chk_users_role CHECK (role IN ('student', 'instructor', 'admin', 'sub_admin')),
 
     -- Enforce account lifecycle status
-    CONSTRAINT chk_users_account_status CHECK (account_status IN ('active', 'pending', 'suspended', 'rejected'))
+    CONSTRAINT chk_users_account_status CHECK (account_status IN ('active', 'pending', 'suspended', 'rejected', 'deleted'))
 );
 
 -- Why VARCHAR for role instead of ENUM?
@@ -1517,6 +1521,18 @@ CREATE TABLE IF NOT EXISTS student_study_sessions (
     CONSTRAINT ck_student_study_sessions_order CHECK (ends_at_utc > starts_at_utc)
 );
 
+-- FR-A04 (ADM-027): Admin & Sub-Admin Role Assignments with Permission Sets
+CREATE TABLE IF NOT EXISTS admin_role_assignments (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    admin_role VARCHAR(30) NOT NULL,
+    permissions TEXT NOT NULL DEFAULT '',
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Adaptive AI Quiz Schema & Indexes
 
 CREATE TABLE IF NOT EXISTS subtopics (
@@ -1916,4 +1932,93 @@ CREATE TABLE IF NOT EXISTS student_leaderboard_preferences (
     use_alias  BOOLEAN     NOT NULL DEFAULT FALSE,
     alias_name VARCHAR(40),
     updated_at TIMESTAMP   NOT NULL DEFAULT NOW()
+);
+
+-- =========================
+-- ADM-027 / FR-A04: Granular Admin & Sub-Admin Permissions
+-- =========================
+CREATE TABLE IF NOT EXISTS user_admin_permissions (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    permission  VARCHAR(80) NOT NULL,
+    granted_by  INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMP   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_user_admin_permission UNIQUE (user_id, permission)
+);
+
+-- =========================
+-- ADM-032 / ADM-034 / ADM-048: Platform Settings, Privacy Compliance & Integrations
+-- =========================
+CREATE TABLE IF NOT EXISTS platform_settings (
+    id            SERIAL PRIMARY KEY,
+    setting_key   VARCHAR(100) NOT NULL UNIQUE,
+    setting_value TEXT         NOT NULL,
+    category      VARCHAR(50)  NOT NULL DEFAULT 'GENERAL',
+    description   VARCHAR(255),
+    updated_by    INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    updated_at    TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS integration_configs (
+    id                SERIAL PRIMARY KEY,
+    integration_type  VARCHAR(50)  NOT NULL UNIQUE,
+    provider_name     VARCHAR(100) NOT NULL,
+    enabled           BOOLEAN      NOT NULL DEFAULT TRUE,
+    endpoint_url      VARCHAR(500),
+    config_json       TEXT,
+    masked_api_key    VARCHAR(100),
+    status            VARCHAR(30)  NOT NULL DEFAULT 'CONFIGURED',
+    last_checked_at   TIMESTAMP,
+    updated_by        INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    updated_at        TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+
+-- =========================
+-- ADM-031 / ADM-030: Notification Templates & Broadcast Announcements
+-- =========================
+CREATE TABLE IF NOT EXISTS notification_templates (
+    id              SERIAL PRIMARY KEY,
+    template_key    VARCHAR(100) NOT NULL UNIQUE,
+    name            VARCHAR(150) NOT NULL,
+    channel         VARCHAR(20)  NOT NULL DEFAULT 'BOTH',
+    subject         VARCHAR(255) NOT NULL,
+    body_template   TEXT         NOT NULL,
+    placeholders    VARCHAR(500),
+    active          BOOLEAN      NOT NULL DEFAULT TRUE,
+    updated_by      INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS platform_announcements (
+    id                SERIAL PRIMARY KEY,
+    title             VARCHAR(255) NOT NULL,
+    content           TEXT         NOT NULL,
+    target_segment    VARCHAR(30)  NOT NULL DEFAULT 'ALL',
+    target_course_id  INTEGER      REFERENCES courses(id) ON DELETE SET NULL,
+    send_email        BOOLEAN      NOT NULL DEFAULT FALSE,
+    status            VARCHAR(20)  NOT NULL DEFAULT 'SENT',
+    recipient_count   INTEGER      NOT NULL DEFAULT 0,
+    created_by        INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    sent_at           TIMESTAMP,
+    created_at        TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+
+-- =========================
+-- ADM-035..038 (FR-A11..FR-A14): Content Moderation Reports & Queue
+-- =========================
+CREATE TABLE IF NOT EXISTS content_reports (
+    id              SERIAL PRIMARY KEY,
+    target_type     VARCHAR(30)  NOT NULL,
+    target_id       INTEGER      NOT NULL,
+    author_id       INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    reporter_id     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason          TEXT         NOT NULL,
+    severity        VARCHAR(20)  NOT NULL DEFAULT 'MEDIUM',
+    severity_rank   INTEGER      NOT NULL DEFAULT 2,
+    status          VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
+    moderator_id    INTEGER      REFERENCES users(id) ON DELETE SET NULL,
+    moderator_notes TEXT,
+    resolved_at     TIMESTAMP,
+    created_at      TIMESTAMP    NOT NULL DEFAULT NOW()
 );

@@ -5,10 +5,9 @@ import OtpAuthModal from './OtpAuthModal';
 import { useAuth } from '../context/AuthContext';
 import api, { authAPI } from '../services/api';
 
-// Official Google OAuth 2.0 Web Client ID from Google Cloud Console
-const GOOGLE_CLIENT_ID =
-  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-  '507577176126-kqjfjqqhsh8fc38gb8t5kpejielav77s.apps.googleusercontent.com';
+// Must match GOOGLE_CLIENT_ID on the backend. Keeping this deployment-specific
+// prevents a preview or production build from silently using the wrong audience.
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 
 export default function SignInPage({ onNavigateHome, onNavigateDashboard, initialNotice }) {
   const { login, register, setSession } = useAuth();
@@ -114,7 +113,7 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
   useEffect(() => {
     const script = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
     const render = () => {
-      if (!googleButton.current || !window.google?.accounts?.id) return;
+      if (!GOOGLE_CLIENT_ID || !googleButton.current || !window.google?.accounts?.id) return;
       const identity = window.google.accounts.id;
       identity.initialize({
         client_id: GOOGLE_CLIENT_ID,
@@ -590,14 +589,18 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
                   </div>
                 </form>
 
-                <div className="relative flex items-center my-0.5">
-                  <div className="flex-grow border-t border-neutral-200" />
-                  <span className="px-3 text-xs text-neutral-400 bg-white">or</span>
-                  <div className="flex-grow border-t border-neutral-200" />
-                </div>
+                {GOOGLE_CLIENT_ID && (
+                  <>
+                    <div className="relative flex items-center my-0.5">
+                      <div className="flex-grow border-t border-neutral-200" />
+                      <span className="px-3 text-xs text-neutral-400 bg-white">or</span>
+                      <div className="flex-grow border-t border-neutral-200" />
+                    </div>
 
-                {/* Google Sign-In Button */}
-                <div ref={googleButton} />
+                    {/* Google Sign-In Button */}
+                    <div ref={googleButton} />
+                  </>
+                )}
 
                 <div className="pt-2 text-center text-xs sm:text-sm text-neutral-600">
                   {isSignUp ? (

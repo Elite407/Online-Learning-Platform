@@ -13,6 +13,18 @@ import java.util.Date;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GoogleLoginIdentityTest {
+    @Test void rejectsGoogleLoginWhenServerAudienceIsNotConfigured() {
+        GoogleLoginIdentity verifier = new GoogleLoginIdentity("", token -> {
+            throw new AssertionError("The token decoder must not be called without a configured audience");
+        });
+        GoogleAuthRequest request = new GoogleAuthRequest(null, null, "credential");
+
+        InvalidCredentialsException error = assertThrows(
+                InvalidCredentialsException.class, () -> verifier.verify(request));
+
+        assertTrue(error.getMessage().contains("GOOGLE_CLIENT_ID"));
+    }
+
     @Test void verifiesSignatureAudienceAndMailboxBeforeReturningIdentity() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);

@@ -24,6 +24,7 @@ import java.time.format.DateTimeFormatter;
 @Service
 public class EmailService {
     @org.springframework.beans.factory.annotation.Autowired(required=false) private PaymentPolicyService policies;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private BrevoEmailClient brevoEmailClient;
     private BigDecimal taxDivisor(String orderId) { return BigDecimal.ONE.add(policies==null?new BigDecimal("0.18"):policies.value(policies.forOrder(orderId),"taxRate")); }
 
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
@@ -77,8 +78,14 @@ public class EmailService {
     }
 
     public void sendOtpEmail(String toEmail, String name, String otpCode, String purpose, int expiryMinutes) {
+        String htmlContent = buildOtpHtml(toEmail, name, otpCode, purpose, expiryMinutes);
+        if (brevoEmailClient != null && brevoEmailClient.isConfigured()) {
+            brevoEmailClient.sendHtml(toEmail, name, "Focotech Verification Code: " + otpCode, htmlContent);
+            log.info("[EmailService] Successfully sent OTP email through HTTPS provider to: {}", toEmail);
+            return;
+        }
         if (!isSmtpConfigured()) {
-            log.warn("[EmailService] No SMTP username configured in application.properties. Email not dispatched to SMTP network.");
+            log.warn("[EmailService] Neither HTTPS email nor SMTP delivery is configured.");
             if (failOnUnconfigured) {
                 throw new com.olp.exception.MailDeliveryException(
                         "Email delivery service is currently not configured. Please contact system administrator.", false);
@@ -94,7 +101,6 @@ public class EmailService {
             helper.setTo(toEmail);
             helper.setSubject("Focotech Verification Code: " + otpCode);
 
-            String htmlContent = buildOtpHtml(toEmail, name, otpCode, purpose, expiryMinutes);
             helper.setText(htmlContent, true);
 
             mailSender.send(message);
@@ -1353,6 +1359,12 @@ public class EmailService {
      * Sends a password reset link to the user's real email address.
      */
     public void sendPasswordResetLinkEmail(String toEmail, String name, String resetLink, int expiryMinutes) {
+        String htmlContent = buildResetLinkHtml(toEmail, name, resetLink, expiryMinutes);
+        if (brevoEmailClient != null && brevoEmailClient.isConfigured()) {
+            brevoEmailClient.sendHtml(toEmail, name, "Focotech Password Reset Request", htmlContent);
+            log.info("[EmailService] Successfully sent password reset link through HTTPS provider to: {}", toEmail);
+            return;
+        }
         if (!isSmtpConfigured()) {
             log.warn("[EmailService] No SMTP username configured. Dispatching reset link to log stream: {}", resetLink);
             if (failOnUnconfigured) {
@@ -1370,7 +1382,6 @@ public class EmailService {
             helper.setTo(toEmail);
             helper.setSubject("Focotech Password Reset Request");
 
-            String htmlContent = buildResetLinkHtml(toEmail, name, resetLink, expiryMinutes);
             helper.setText(htmlContent, true);
 
             mailSender.send(message);
