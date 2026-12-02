@@ -1,11 +1,11 @@
 package com.olp.controller;
 
-import com.olp.dto.QuizAttemptResponse;
-import com.olp.dto.QuizEvaluationSummary;
-import com.olp.dto.QuizSettingsResponse;
-import com.olp.dto.QuizSubmissionRequest;
+import com.olp.dto.*;
 import com.olp.entity.User;
+import com.olp.service.AdaptiveQuizService;
 import com.olp.service.QuizAttemptService;
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,6 +24,12 @@ import java.util.List;
 public class StudentQuizController {
 
     private final QuizAttemptService quizAttemptService;
+    private AdaptiveQuizService adaptiveQuizService;
+
+    @Autowired(required = false)
+    public void setAdaptiveQuizService(AdaptiveQuizService adaptiveQuizService) {
+        this.adaptiveQuizService = adaptiveQuizService;
+    }
 
     public StudentQuizController(QuizAttemptService quizAttemptService) {
         this.quizAttemptService = quizAttemptService;
@@ -108,6 +114,48 @@ public class StudentQuizController {
         User currentUser = quizAttemptService.resolveUser(authentication);
         quizAttemptService.saveAttemptAnswer(currentUser, quizId, attemptId, request);
         return ResponseEntity.ok(new com.olp.dto.ApiResponse(true, "Answer saved successfully"));
+    }
+
+    @PostMapping("/adaptive/sessions")
+    public ResponseEntity<AdaptiveSessionResponse> startAdaptiveSession(
+            @Valid @RequestBody AdaptiveSessionStartRequest request,
+            Authentication authentication) {
+        User currentUser = quizAttemptService.resolveUser(authentication);
+        AdaptiveSessionResponse res = adaptiveQuizService.startSession(currentUser, request.getCourseId(), request.getTargetLength());
+        return ResponseEntity.status(HttpStatus.CREATED).body(res);
+    }
+
+    @GetMapping("/adaptive/sessions/{sessionId}/next")
+    public ResponseEntity<AdaptiveNextQuestionResponse> getNextAdaptiveQuestion(
+            @PathVariable Integer sessionId,
+            Authentication authentication) {
+        User currentUser = quizAttemptService.resolveUser(authentication);
+        return ResponseEntity.ok(adaptiveQuizService.getNextQuestion(currentUser, sessionId));
+    }
+
+    @PostMapping("/adaptive/sessions/{sessionId}/answers")
+    public ResponseEntity<AdaptiveAnswerResponse> submitAdaptiveAnswer(
+            @PathVariable Integer sessionId,
+            @Valid @RequestBody AdaptiveAnswerRequest request,
+            Authentication authentication) {
+        User currentUser = quizAttemptService.resolveUser(authentication);
+        return ResponseEntity.ok(adaptiveQuizService.submitAnswer(currentUser, sessionId, request));
+    }
+
+    @PostMapping("/adaptive/sessions/{sessionId}/complete")
+    public ResponseEntity<AdaptiveSessionReportResponse> completeAdaptiveSession(
+            @PathVariable Integer sessionId,
+            Authentication authentication) {
+        User currentUser = quizAttemptService.resolveUser(authentication);
+        return ResponseEntity.ok(adaptiveQuizService.completeSession(currentUser, sessionId));
+    }
+
+    @GetMapping("/adaptive/mastery")
+    public ResponseEntity<List<SubtopicMasteryDto>> getStudentMasteryMap(
+            @RequestParam Integer courseId,
+            Authentication authentication) {
+        User currentUser = quizAttemptService.resolveUser(authentication);
+        return ResponseEntity.ok(adaptiveQuizService.getStudentMastery(currentUser, courseId));
     }
 }
 
