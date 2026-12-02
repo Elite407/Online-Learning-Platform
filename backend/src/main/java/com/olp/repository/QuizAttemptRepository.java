@@ -34,6 +34,25 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Intege
     @Query("SELECT COUNT(a) FROM QuizAttempt a WHERE a.quiz.id = :quizId")
     long countByQuizId(@Param("quizId") Integer quizId);
 
+    @Query("SELECT a FROM QuizAttempt a JOIN FETCH a.student s WHERE a.quiz.id = :quizId " +
+           "AND (a.isPublished = true OR (a.quiz.resultsPublished = true AND a.status = com.olp.entity.QuizAttemptStatus.SUBMITTED)) " +
+           "ORDER BY a.obtainedMarks DESC, a.submittedAt DESC")
+    List<QuizAttempt> findPublishedAttemptsByQuizId(@Param("quizId") Integer quizId);
+
+    @Query("SELECT a FROM QuizAttempt a WHERE a.quiz.id = :quizId AND a.student.id = :studentId " +
+           "AND (a.isPublished = true OR (a.quiz.resultsPublished = true AND a.status = com.olp.entity.QuizAttemptStatus.SUBMITTED)) " +
+           "ORDER BY a.attemptNumber ASC")
+    List<QuizAttempt> findPublishedAttemptsByQuizIdAndStudentId(
+            @Param("quizId") Integer quizId,
+            @Param("studentId") Integer studentId);
+
+    @Query("SELECT a FROM QuizAttempt a JOIN FETCH a.quiz q WHERE q.course.id = :courseId AND a.student.id = :studentId " +
+           "AND (a.isPublished = true OR (q.resultsPublished = true AND a.status = com.olp.entity.QuizAttemptStatus.SUBMITTED)) " +
+           "ORDER BY q.id ASC, a.attemptNumber ASC")
+    List<QuizAttempt> findPublishedAttemptsByCourseIdAndStudentId(
+            @Param("courseId") Integer courseId,
+            @Param("studentId") Integer studentId);
+
     @Query("SELECT a FROM QuizAttempt a " +
            "JOIN FETCH a.quiz q " +
            "JOIN FETCH a.student s " +

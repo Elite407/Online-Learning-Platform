@@ -44,6 +44,12 @@ public class QuizAttemptService {
     private final AutoGradingService autoGradingService;
     private final QuizAttemptAnswerRepository quizAttemptAnswerRepository;
     private Clock clock = Clock.systemDefaultZone();
+    private MasteryService masteryService;
+
+    @Autowired(required = false)
+    public void setMasteryService(MasteryService masteryService) {
+        this.masteryService = masteryService;
+    }
 
     @Autowired
     public QuizAttemptService(QuizRepository quizRepository,
@@ -224,6 +230,13 @@ public class QuizAttemptService {
                                 serverNow
                         );
                         quizAttemptAnswerRepository.save(attemptAnswer);
+                        if (masteryService != null) {
+                            BigDecimal maxM = result.getMaxMarks() != null && result.getMaxMarks().compareTo(BigDecimal.ZERO) > 0
+                                    ? result.getMaxMarks() : BigDecimal.ONE;
+                            BigDecimal frac = (result.getAwardedMarks() != null ? result.getAwardedMarks() : BigDecimal.ZERO)
+                                    .divide(maxM, 4, java.math.RoundingMode.HALF_UP);
+                            masteryService.recordOutcome(currentUser, question, frac, null);
+                        }
                     }
                 }
             }

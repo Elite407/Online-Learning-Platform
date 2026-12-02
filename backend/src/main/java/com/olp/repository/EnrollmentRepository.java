@@ -83,6 +83,50 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer>
             @Param("courseId") Integer courseId,
             @Param("search") String search);
 
+    @Query("SELECT COUNT(e) FROM Enrollment e WHERE e.course.id = :courseId AND e.enrolledAt >= :since")
+    long countByCourseIdAndEnrolledAtGreaterThanEqual(
+            @Param("courseId") Integer courseId,
+            @Param("since") java.time.LocalDateTime since);
+
+    @Query("SELECT COUNT(e) FROM Enrollment e WHERE e.course.id = :courseId AND e.enrolledAt >= :startDate AND e.enrolledAt <= :endDate")
+    long countByCourseIdAndEnrolledAtBetween(
+            @Param("courseId") Integer courseId,
+            @Param("startDate") java.time.LocalDateTime startDate,
+            @Param("endDate") java.time.LocalDateTime endDate);
+
+    @Query("SELECT COUNT(e) FROM Enrollment e WHERE e.course.id = :courseId AND e.enrolledAt < :before")
+    long countByCourseIdAndEnrolledAtBefore(
+            @Param("courseId") Integer courseId,
+            @Param("before") java.time.LocalDateTime before);
+
+    @Query("SELECT COUNT(e) FROM Enrollment e WHERE e.course.id IN :courseIds AND e.enrolledAt >= :since")
+    long countByCourseIdInAndEnrolledAtGreaterThanEqual(
+            @Param("courseIds") java.util.Collection<Integer> courseIds,
+            @Param("since") java.time.LocalDateTime since);
+
+    @Query("SELECT COUNT(e) FROM Enrollment e WHERE e.course.id IN :courseIds AND e.enrolledAt >= :startDate AND e.enrolledAt <= :endDate")
+    long countByCourseIdInAndEnrolledAtBetween(
+            @Param("courseIds") java.util.Collection<Integer> courseIds,
+            @Param("startDate") java.time.LocalDateTime startDate,
+            @Param("endDate") java.time.LocalDateTime endDate);
+
+    @Query("SELECT COUNT(e) FROM Enrollment e WHERE e.course.id IN :courseIds AND e.enrolledAt < :before")
+    long countByCourseIdInAndEnrolledAtBefore(
+            @Param("courseIds") java.util.Collection<Integer> courseIds,
+            @Param("before") java.time.LocalDateTime before);
+
+    @Query("SELECT e.enrolledAt FROM Enrollment e WHERE e.course.id = :courseId AND e.enrolledAt >= :startDate AND e.enrolledAt <= :endDate ORDER BY e.enrolledAt ASC")
+    List<java.time.LocalDateTime> findEnrolledAtByCourseIdAndRange(
+            @Param("courseId") Integer courseId,
+            @Param("startDate") java.time.LocalDateTime startDate,
+            @Param("endDate") java.time.LocalDateTime endDate);
+
+    @Query("SELECT e.enrolledAt FROM Enrollment e WHERE e.course.id IN :courseIds AND e.enrolledAt >= :startDate AND e.enrolledAt <= :endDate ORDER BY e.enrolledAt ASC")
+    List<java.time.LocalDateTime> findEnrolledAtByCourseIdsAndRange(
+            @Param("courseIds") java.util.Collection<Integer> courseIds,
+            @Param("startDate") java.time.LocalDateTime startDate,
+            @Param("endDate") java.time.LocalDateTime endDate);
+
     @Query("SELECT e FROM Enrollment e JOIN FETCH e.student s WHERE e.course.id = :courseId ORDER BY e.enrolledAt ASC")
     List<Enrollment> findByCourseIdWithStudent(@Param("courseId") Integer courseId);
 

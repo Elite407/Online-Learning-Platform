@@ -15,7 +15,7 @@ public class PaymentWebhookService {
     private final PaymentService settlement;
     private final PaymentEventActions actions;
     private final PaymentWebhookAuthenticator signatures;
-    private final InstructorPayoutHistoryService payoutHistoryService;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private InstructorPayoutHistoryService payoutHistoryService;
     private final ObjectMapper json=new ObjectMapper();
     private static final Set<String> PAYOUT_TYPES=Set.of(
         "payout.pending","payout.processing","payout.successful","payout.failed","payout.delayed");
@@ -23,10 +23,9 @@ public class PaymentWebhookService {
         "refund.pending","refund.processed","refund.failed","payout.pending","payout.processing","payout.successful",
         "payout.failed","payout.delayed","chargeback.opened","chargeback.resolved");
     public PaymentWebhookService(PaymentRepository payments, WebhookEventRepository events,
-            PaymentService settlement, PaymentEventActions actions, PaymentWebhookAuthenticator signatures,
-            InstructorPayoutHistoryService payoutHistoryService) {
+            PaymentService settlement, PaymentEventActions actions, PaymentWebhookAuthenticator signatures) {
         this.payments=payments; this.events=events; this.settlement=settlement; this.actions=actions;
-        this.signatures=signatures; this.payoutHistoryService=payoutHistoryService;
+        this.signatures=signatures;
     }
     @Transactional
     public boolean processWebhook(String rawPayload,String signatureHeader) {
@@ -45,6 +44,7 @@ public class PaymentWebhookService {
         // FR-I49 / FR-PG08 / FR-PG14: Support gateway-reference payout webhooks even when order_id is omitted.
         if (PAYOUT_TYPES.contains(type) && order.isBlank() && !gatewayRef.isBlank()) {
             if (!gatewayRef.matches("[A-Za-z0-9_.-]{1,120}")) return false;
+            if (payoutHistoryService == null) throw new IllegalStateException("Payout history service unavailable.");
             var old=events.findByEventId(id);
             if (old.isPresent()) return rawPayload.equals(old.get().getPayload());
             payoutHistoryService.applyPayoutWebhookByReference(gatewayRef, type, id, reason);
@@ -76,12 +76,12 @@ public class PaymentWebhookService {
                     default -> type.substring(7);
                 };
                 actions.payout(p,earning,earningState);
-                payoutHistoryService.syncPayoutWebhookForEarning(p,earning,gatewayRef,type,id,reason);
+                if (payoutHistoryService != null) payoutHistoryService.syncPayoutWebhookForEarning(p,earning,gatewayRef,type,id,reason);
             }
             case "chargeback.opened", "chargeback.resolved" -> {
                 String outcome=payload.path("outcome").asText();
                 actions.dispute(p,type,outcome);
-                payoutHistoryService.applyDisputeState(p,"chargeback.opened".equals(type),outcome,id,reason);
+                if (payoutHistoryService != null) payoutHistoryService.applyDisputeState(p,"chargeback.opened".equals(type),outcome,id,reason);
             }
             default -> throw new IllegalArgumentException("Unsupported event.");
         }
