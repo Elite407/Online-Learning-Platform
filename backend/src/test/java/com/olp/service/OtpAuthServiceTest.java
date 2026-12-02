@@ -987,4 +987,54 @@ class OtpAuthServiceTest {
                 u.setPhoneNumber("+919876543211");
                 assertFalse(u.isPhoneVerified());
         }
+
+        @ParameterizedTest
+        @CsvSource({
+                "ab@gmail.com, a***@gmail.com",
+                "abc@yahoo.com, ab***@yahoo.com",
+                "u@outlook.com, u***@outlook.com",
+                "u@hotmail.com, u***@hotmail.com",
+                "u@icloud.com, u***@icloud.com",
+                "u@dau.ac.in, u***@dau.ac.in",
+                "u@random.com, u***@random.com",
+                "u@focotech.com, u***@focotech.com",
+                "u@test.com, u***@test.com"
+        })
+        void testSendRegistrationOtp_RecognizedDomainsAndMasking(String email, String expectedMask) {
+                RegisterRequest req = registerRequest("User", email, "Pass1234!");
+                when(userRepository.findByEmail(email)).thenReturn(Optional.empty());
+                when(passwordEncoder.encode("Pass1234!")).thenReturn("enc");
+                when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+                        User saved = inv.getArgument(0);
+                        saved.setId(77);
+                        return saved;
+                });
+
+                SendOtpResponse res = otpAuthService.sendRegistrationOtp(req);
+                assertEquals(expectedMask, res.getMaskedEmail());
+                verify(tokenRepository).invalidateAllForUserAndPurpose(any(User.class), eq("REGISTRATION"));
+                verify(emailService).sendOtpEmail(eq(email), eq("User"), anyString(), eq("Student Account Verification"), eq(10));
+        }
+
+        @Test
+        void testSendRegistrationOtp_PendingStudentPhoneChecks_AndMaskPhoneBoundaries() {
+                User pending = user(10, "pend@example.com", "student", "pending");
+                RegisterRequest req = registerRequest("Updated Name", "pend@example.com", "Pass1234!");
+                req.setPhoneNumber("+919876500000");
+
+                when(userRepository.findByEmail("pend@example.com")).thenReturn(Optional.of(pending));
+                User conflict = user(99, "other@example.com", "student", "active");
+                when(userRepository.findByPhoneNumber("+919876500000")).thenReturn(Optional.of(conflict));
+
+                assertThrows(IllegalArgumentException.class, () -> otpAuthService.sendRegistrationOtp(req));
+
+                // Same user owning same phone succeeds
+                when(userRepository.findByPhoneNumber("+919876500000")).thenReturn(Optional.of(pending));
+                when(passwordEncoder.encode("Pass1234!")).thenReturn("enc2");
+                when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+                SendOtpResponse ok = otpAuthService.sendRegistrationOtp(req);
+                assertEquals("+919876500000", pending.getPhoneNumber());
+                assertEquals("pe***@example.com", ok.getMaskedEmail());
+                verify(emailService).sendOtpEmail(eq("pend@example.com"), eq("Updated Name"), anyString(), anyString(), eq(10));
+        }
 }

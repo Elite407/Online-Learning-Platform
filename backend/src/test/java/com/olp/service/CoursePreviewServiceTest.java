@@ -378,5 +378,107 @@ class CoursePreviewServiceTest {
         assertSame(coInstructor, resolvedFromEmail);
 
         assertThrows(InvalidCredentialsException.class, () -> previewService.resolveUser(null));
+        when(userRepository.findByEmail("missing@olp.com")).thenReturn(Optional.empty());
+        assertThrows(InvalidCredentialsException.class,
+                () -> previewService.resolveUser(new UsernamePasswordAuthenticationToken("missing@olp.com", "pw")));
+    }
+
+    @Test
+    @DisplayName("Preview asserts all quiz, pricing, fallback, and null-id/warnings branches")
+    void testPreviewCourse_FullFieldAssertionsAndFallbacks() {
+        assertThrows(IllegalArgumentException.class, () -> previewService.previewCourseAsStudent(ownerInstructor, null));
+        assertThrows(ResourceNotFoundException.class, () -> previewService.previewCourseAsStudent(ownerInstructor, 999));
+
+        draftCourse.setStatus(CourseStatus.PUBLISHED);
+        CourseModule emptyMod = new CourseModule(draftCourse, "Mod Empty", "desc", 1);
+        emptyMod.setId(701);
+        CourseModule modWithEmptySec = new CourseModule(draftCourse, "Mod With Empty Sec", "desc", 2);
+        modWithEmptySec.setId(702);
+        CourseSection emptySec = new CourseSection(modWithEmptySec, "Sec Empty", "desc", 1);
+        emptySec.setId(801);
+        modWithEmptySec.setSections(List.of(emptySec));
+        draftCourse.setModules(List.of(emptyMod, modWithEmptySec));
+        draftCourse.setDescription(" ");
+        draftCourse.setCategory("General");
+        draftCourse.setPrice(BigDecimal.ZERO);
+
+        Quiz quiz1 = new Quiz();
+        quiz1.setId(501);
+        quiz1.setCourse(draftCourse);
+        quiz1.setTitle("Final Quiz");
+        quiz1.setDescription("Covers all units");
+        quiz1.setStatus(QuizStatus.PUBLISHED);
+        quiz1.setTotalMarks(new BigDecimal("50.00"));
+        quiz1.setPassingMarks(new BigDecimal("25.00"));
+        quiz1.setTimeLimitMinutes(45);
+        quiz1.setNumberOfQuestions(10);
+        quiz1.setMaxAttempts(2);
+        java.time.LocalDateTime start = java.time.LocalDateTime.now();
+        java.time.LocalDateTime end = start.plusDays(7);
+        quiz1.setAvailableFrom(start);
+        quiz1.setAvailableUntil(end);
+
+        // Construct instance with null optional dependencies (triggers entity/fallback paths)
+        CoursePreviewService minimalService = new CoursePreviewService(
+                courseRepository, null, null, null, null, userRepository);
+        when(courseRepository.findById(10)).thenReturn(Optional.of(draftCourse));
+
+        CoursePreviewResponse resp = minimalService.previewCourseAsStudent(adminUser, 10);
+
+        assertTrue(resp.isPreview());
+        assertTrue(resp.isReadOnly());
+        assertFalse(resp.isCanEnroll());
+        assertFalse(resp.isEnrolled());
+        assertFalse(resp.isProgressTrackingEnabled());
+        assertNotNull(resp.getBannerMessage());
+        assertEquals(1, resp.getInstructorId());
+        assertEquals("Dr. Smith", resp.getInstructorName());
+        assertEquals("PUBLISHED", resp.getStatus());
+        assertEquals(2, resp.getTotalModules());
+        assertEquals(1, resp.getTotalSections());
+        assertEquals(0, resp.getTotalLessons());
+        assertEquals(0, resp.getTotalLectures());
+        assertTrue(resp.getMissingContentWarnings().stream().anyMatch(w -> w.contains("description")));
+        assertTrue(resp.getMissingContentWarnings().stream().anyMatch(w -> w.contains("category")));
+        assertTrue(resp.getMissingContentWarnings().stream().anyMatch(w -> w.contains("Mod Empty")));
+        assertTrue(resp.getMissingContentWarnings().stream().anyMatch(w -> w.contains("Sec Empty")));
+        assertTrue(resp.getMissingContentWarnings().stream().anyMatch(w -> w.contains("price")));
+        assertEquals(new BigDecimal("0.00"), resp.getPrice());
+        assertTrue(resp.isFree());
+
+        // Full service with quiz mapping & pricing assertions
+        when(courseModuleRepository.findByCourseIdOrderByOrderIndexAsc(10)).thenReturn(List.of());
+        when(lectureRepository.findByCourseIdOrderByOrderIndexAsc(10)).thenReturn(List.of());
+        when(quizRepository.findByCourseIdOrderByCreatedAtDesc(10)).thenReturn(List.of(quiz1));
+        CoursePricingResponse pr = new CoursePricingResponse();
+        pr.setBasePrice(new BigDecimal("100.00"));
+        pr.setDiscountAmount(new BigDecimal("10.00"));
+        pr.setDiscountedPrice(new BigDecimal("90.00"));
+        pr.setTaxRate(new BigDecimal("0.18"));
+        pr.setTaxAmount(new BigDecimal("16.20"));
+        pr.setFinalPayableAmount(new BigDecimal("106.20"));
+        pr.setFree(false);
+        pr.setEnrollmentLimit(50);
+        pr.setEnrollmentLimitReached(true);
+        when(coursePricingService.calculatePricing(draftCourse)).thenReturn(pr);
+
+        CoursePreviewResponse fullResp = previewService.previewCourseAsStudent(adminUser, 10);
+        assertEquals(1, fullResp.getQuizzes().size());
+        QuizResponse qDto = fullResp.getQuizzes().get(0);
+        assertEquals(501, qDto.getId());
+        assertEquals(10, qDto.getCourseId());
+        assertEquals("Final Quiz", qDto.getTitle());
+        assertEquals("Covers all units", qDto.getDescription());
+        assertEquals("PUBLISHED", qDto.getStatus());
+        assertEquals(new BigDecimal("50.00"), qDto.getTotalMarks());
+        assertEquals(new BigDecimal("25.00"), qDto.getPassingMarks());
+        assertEquals(45, qDto.getTimeLimitMinutes());
+        assertEquals(10, qDto.getNumberOfQuestions());
+        assertEquals(2, qDto.getMaxAttempts());
+        assertEquals(start, qDto.getAvailableFrom());
+        assertEquals(end, qDto.getAvailableUntil());
+        assertSame(pr, fullResp.getPricing());
+        assertEquals(50, fullResp.getEnrollmentLimit());
+        assertTrue(fullResp.isEnrollmentLimitReached());
     }
 }

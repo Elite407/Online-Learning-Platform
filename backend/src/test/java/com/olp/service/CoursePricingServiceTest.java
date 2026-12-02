@@ -409,5 +409,62 @@ class CoursePricingServiceTest {
         );
         assertThrows(IllegalArgumentException.class, () -> pricingService.validatePricingRequest(request));
     }
+
+    @Test
+    @DisplayName("Kills remaining mutants across enrollment limit, boundary validation, and calculatePricing fields")
+    void testEnrollmentLimitsCalculateFieldsAndBoundaries_KillsMutants() {
+        // isEnrollmentLimitReached(Integer) and (Course)
+        assertFalse(pricingService.isEnrollmentLimitReached((Integer) null));
+        assertFalse(pricingService.isEnrollmentLimitReached((Course) null));
+        when(courseRepository.findById(999)).thenReturn(Optional.empty());
+        assertFalse(pricingService.isEnrollmentLimitReached(999));
+
+        course.setEnrollmentLimit(10);
+        when(courseRepository.findById(101)).thenReturn(Optional.of(course));
+        when(enrollmentRepository.countByCourseId(101)).thenReturn(9L, 10L);
+        assertFalse(pricingService.isEnrollmentLimitReached(101)); // 9 < 10
+        assertTrue(pricingService.isEnrollmentLimitReached(101));  // 10 >= 10 boundary
+
+        course.setEnrollmentLimit(0);
+        assertFalse(pricingService.isEnrollmentLimitReached(course));
+
+        // calculatePricing DTO field assertions + admin override + active discount window
+        LocalDateTime start = LocalDateTime.now().minusDays(1);
+        LocalDateTime end = LocalDateTime.now().plusDays(2);
+        course.setDiscountType(DiscountType.PERCENTAGE);
+        course.setDiscountValue(new BigDecimal("10.00"));
+        course.setDiscountStartDate(start);
+        course.setDiscountEndDate(end);
+        course.setEnrollmentLimit(10);
+        when(paymentPolicyService.getAdminOverridePrice(101)).thenReturn(Optional.of(new BigDecimal("800.00")));
+        when(enrollmentRepository.countByCourseId(101)).thenReturn(10L);
+
+        CoursePricingResponse resp = pricingService.calculatePricing(101);
+        assertEquals(101, resp.getCourseId());
+        assertEquals("Java Masterclass", resp.getCourseTitle());
+        assertEquals(new BigDecimal("10.00"), resp.getDiscountValue());
+        assertEquals(start, resp.getDiscountStartDate());
+        assertEquals(end, resp.getDiscountEndDate());
+        assertTrue(resp.isDiscountActive());
+        assertTrue(resp.isHasAdminOverride());
+        assertEquals(new BigDecimal("800.00"), resp.getAdminOverridePrice());
+        assertTrue(resp.isEnrollmentLimitReached());
+        assertEquals(10L, resp.getCurrentEnrollmentCount());
+
+        // Validation boundaries
+        assertDoesNotThrow(() -> pricingService.validatePricingRequest(null));
+        assertDoesNotThrow(() -> pricingService.validatePricingRequest(
+                new CoursePricingRequest(BigDecimal.ZERO, null, null, null, null, 1)));
+        assertDoesNotThrow(() -> pricingService.validatePricingRequest(
+                new CoursePricingRequest(new BigDecimal("1000000"), DiscountType.PERCENTAGE, new BigDecimal("100"), null, null, 1)));
+        assertThrows(IllegalArgumentException.class, () -> pricingService.validatePricingRequest(
+                new CoursePricingRequest(new BigDecimal("1000000.01"), null, null, null, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> pricingService.validatePricingRequest(
+                new CoursePricingRequest(new BigDecimal("10.123"), null, null, null, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> pricingService.validatePricingRequest(
+                new CoursePricingRequest(new BigDecimal("100.00"), null, BigDecimal.TEN, null, null, null)));
+        assertDoesNotThrow(() -> pricingService.validatePricingRequest(
+                new CoursePricingRequest(new BigDecimal("300.00"), DiscountType.FIXED, new BigDecimal("300.00"), null, null, null)));
+    }
 }
 

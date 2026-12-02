@@ -1264,4 +1264,102 @@ class InstructorCourseServiceTest {
                 () -> service.deleteCourse(owner, 10));
         assertTrue(ex.getMessage().contains("under review"));
     }
+
+    @Test
+    void testDraftPricingPreviewAuditsAndFullUpdate_KillsInstructorCourseMutants() {
+        User owner = instructor(1);
+        stubSaveReturnsArgument();
+
+        // createNewDraft boundaries & full pricing + prerequisites
+        CourseDraftRequest tooLong = new CourseDraftRequest();
+        tooLong.setTitle("A".repeat(201));
+        assertThrows(IllegalArgumentException.class, () -> service.saveDraft(owner, null, tooLong));
+
+        CourseDraftRequest longCat = new CourseDraftRequest();
+        longCat.setTitle("Valid");
+        longCat.setCategory("C".repeat(101));
+        assertThrows(IllegalArgumentException.class, () -> service.saveDraft(owner, null, longCat));
+
+        Course reqCourse = course(5, owner);
+        when(courseRepository.findById(5)).thenReturn(Optional.of(reqCourse));
+
+        CourseDraftRequest draftReq = new CourseDraftRequest();
+        draftReq.setTitle("A".repeat(200));
+        draftReq.setDescription("Deep systems");
+        draftReq.setCategory("C".repeat(100));
+        draftReq.setLearningOutcomes(List.of("Master locks"));
+        draftReq.setPrice(new java.math.BigDecimal("799.00"));
+        draftReq.setDiscountType(com.olp.entity.DiscountType.PERCENTAGE);
+        draftReq.setDiscountValue(new java.math.BigDecimal("10.00"));
+        draftReq.setEnrollmentLimit(100);
+        draftReq.setPrerequisites(List.of(
+                new CoursePrerequisiteRequest("SKILL", null, "Java", "Basic Java"),
+                new CoursePrerequisiteRequest(null, 5, null, "Core prereq")
+        ));
+
+        CourseResponse draftCreated = service.saveDraft(owner, null, draftReq);
+        assertEquals(200, draftCreated.getTitle().length());
+        assertEquals(100, draftCreated.getCategory().length());
+        verify(coursePrerequisiteRepository, times(2)).save(any());
+
+        // updateExistingDraft on REJECTED course resets to DRAFT + updates all fields
+        Course rejected = givenOwnedCourse(12, owner);
+        rejected.setStatus(CourseStatus.REJECTED);
+        CourseDraftRequest updDraft = new CourseDraftRequest();
+        updDraft.setTitle("Revised Draft");
+        updDraft.setDescription("Clean desc");
+        updDraft.setCategory("Systems");
+        updDraft.setLearningOutcomes(List.of("Learn Raft"));
+        updDraft.setPrerequisites(List.of(new CoursePrerequisiteRequest("SKILL", null, "TCP", "Networking")));
+        updDraft.setPrice(new java.math.BigDecimal("499.00"));
+        updDraft.setDiscountType(com.olp.entity.DiscountType.FIXED);
+        updDraft.setDiscountValue(new java.math.BigDecimal("50.00"));
+        updDraft.setEnrollmentLimit(50);
+
+        CourseResponse draftUpdated = service.saveDraft(owner, 12, updDraft);
+        assertEquals(CourseStatus.DRAFT, draftUpdated.getStatus());
+        assertEquals("Revised Draft", draftUpdated.getTitle());
+
+        // updateCourse full fields + fallback pricing path (coursePricingService == null)
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "coursePricingService", null);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "coursePreviewService", null);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "courseAuditService", null);
+
+        Course toEdit = givenOwnedCourse(15, owner);
+        toEdit.setPrice(new java.math.BigDecimal("100.00"));
+        UpdateCourseRequest editReq = new UpdateCourseRequest();
+        editReq.setTitle("Edited Systems");
+        editReq.setDescription("New description");
+        editReq.setPrice(new java.math.BigDecimal("599.00"));
+        editReq.setDiscountType(com.olp.entity.DiscountType.FIXED);
+        editReq.setDiscountValue(new java.math.BigDecimal("50.00"));
+        editReq.setDiscountStartDate(java.time.LocalDateTime.of(2026, 11, 1, 0, 0));
+        editReq.setDiscountEndDate(java.time.LocalDateTime.of(2026, 12, 31, 0, 0));
+        editReq.setEnrollmentLimit(75);
+        CourseResponse editedResp = service.updateCourse(owner, 15, editReq);
+        assertEquals("Edited Systems", editedResp.getTitle());
+        assertEquals(new java.math.BigDecimal("599.00"), editedResp.getPrice());
+
+        // getCoursePricing, updateCoursePricing fallback, preview fallback, reviewStatus, resubmit, audits
+        com.olp.dto.CoursePricingRequest priceReq = new com.olp.dto.CoursePricingRequest(
+                new java.math.BigDecimal("699.00"), null, java.math.BigDecimal.ZERO, null, null, 40);
+        com.olp.dto.CoursePricingResponse updatedPricing = service.updateCoursePricing(owner, 15, priceReq);
+        assertEquals(new java.math.BigDecimal("699.00"), updatedPricing.getBasePrice());
+        assertEquals(40, service.getCoursePricing(owner, 15).getEnrollmentLimit());
+
+        com.olp.dto.CoursePreviewResponse fallbackPreview = service.previewCourseAsStudent(owner, 15);
+        assertTrue(fallbackPreview.isPreview());
+        assertTrue(fallbackPreview.isReadOnly());
+
+        com.olp.dto.CourseReviewStatusResponse revStatus = new com.olp.dto.CourseReviewStatusResponse();
+        when(courseSubmissionService.getReviewStatus(owner, 15)).thenReturn(revStatus);
+        assertSame(revStatus, service.getCourseReviewStatus(owner, 15));
+
+        com.olp.dto.CourseSubmissionRequest subReq = new com.olp.dto.CourseSubmissionRequest();
+        com.olp.dto.CourseSubmissionResponse subResp = new com.olp.dto.CourseSubmissionResponse();
+        when(courseSubmissionService.resubmitCourse(owner, 15, subReq)).thenReturn(subResp);
+        assertSame(subResp, service.resubmitCourse(owner, 15, subReq));
+
+        assertTrue(service.getCourseAudits(owner, 15).isEmpty());
+    }
 }

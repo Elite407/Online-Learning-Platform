@@ -450,5 +450,105 @@ class ExamServiceTest {
         assertEquals(1, linked.get(0).getOrderIndex());
         verify(examQuestionRepository).deleteByExamId(1);
     }
+
+    @Test
+    void testUpdateExamAllFieldsGetCourseExamsAndCorrectionPolicy_KillsMappingMutants() {
+        standardExam.setCreatedBy(instructor);
+        standardExam.setIsRandomized(true);
+        standardExam.setRandomSeed(42L);
+        standardExam.setTotalSets(3);
+        standardExam.setQuestionCorrectionPolicy(QuestionCorrectionPolicy.AWARD_FULL_MARKS);
+
+        when(examRepository.findById(1)).thenReturn(Optional.of(standardExam));
+        when(courseRepository.findById(100)).thenReturn(Optional.of(course));
+        when(examRepository.save(any(Exam.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(examQuestionRepository.countByExamId(1)).thenReturn(5L);
+
+        // Validation guards on updateExam
+        ExamUpdateRequest badWindow = new ExamUpdateRequest();
+        badWindow.setStartWindow(baseNow.plusDays(2));
+        badWindow.setEndWindow(baseNow.plusDays(1));
+        assertThrows(IllegalArgumentException.class, () -> examService.updateExam(instructor, 1, badWindow));
+        standardExam.setStartWindow(baseNow.minusHours(1));
+        standardExam.setEndWindow(baseNow.plusHours(5));
+
+        ExamUpdateRequest badDuration = new ExamUpdateRequest();
+        badDuration.setDurationMinutes(0);
+        assertThrows(IllegalArgumentException.class, () -> examService.updateExam(instructor, 1, badDuration));
+
+        ExamUpdateRequest badMaxMarks = new ExamUpdateRequest();
+        badMaxMarks.setMaxMarks(new BigDecimal("-1"));
+        assertThrows(IllegalArgumentException.class, () -> examService.updateExam(instructor, 1, badMaxMarks));
+
+        ExamUpdateRequest badAttempts = new ExamUpdateRequest();
+        badAttempts.setMaxAttempts(0);
+        assertThrows(IllegalArgumentException.class, () -> examService.updateExam(instructor, 1, badAttempts));
+
+        ExamUpdateRequest badProgress = new ExamUpdateRequest();
+        badProgress.setMinProgressPercentage(new BigDecimal("101.00"));
+        assertThrows(IllegalArgumentException.class, () -> examService.updateExam(instructor, 1, badProgress));
+
+        when(examAttemptRepository.countByExamId(1)).thenReturn(1L);
+        ExamUpdateRequest lockedPolicyReq = new ExamUpdateRequest();
+        lockedPolicyReq.setQuestionCorrectionPolicy(QuestionCorrectionPolicy.DROP_AND_RESCALE);
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> examService.updateExam(instructor, 1, lockedPolicyReq));
+
+        // Full update with countByExamId == 0
+        when(examAttemptRepository.countByExamId(1)).thenReturn(0L);
+        ExamUpdateRequest req = new ExamUpdateRequest();
+        req.setTitle("  Final Comprehensive Exam  ");
+        req.setDescription("  Desc  ");
+        req.setInstructions("  Read all  ");
+        req.setStartWindow(baseNow.minusHours(1));
+        req.setEndWindow(baseNow.plusHours(5));
+        req.setDurationMinutes(120);
+        req.setTimeZone("Asia/Kolkata");
+        req.setMaxMarks(new BigDecimal("100.00"));
+        req.setPassingMarks(new BigDecimal("40.00"));
+        req.setMaxAttempts(3);
+        req.setMinProgressPercentage(new BigDecimal("50.00"));
+        req.setRequirePrerequisites(true);
+        req.setRequireEnrollment(true);
+        req.setStatus("published");
+        req.setQuestionCorrectionPolicy(QuestionCorrectionPolicy.DROP_AND_RESCALE);
+
+        ExamResponse resp = examService.updateExam(instructor, 1, req);
+        assertEquals(1, resp.getId());
+        assertEquals(100, resp.getCourseId());
+        assertEquals("Distributed Systems", resp.getCourseTitle());
+        assertEquals(10, resp.getCreatedById());
+        assertEquals("Prof. Turing", resp.getCreatedByName());
+        assertEquals("Final Comprehensive Exam", resp.getTitle());
+        assertEquals("Desc", resp.getDescription());
+        assertEquals("Read all", resp.getInstructions());
+        assertEquals(120, resp.getDurationMinutes());
+        assertEquals("Asia/Kolkata", resp.getTimeZone());
+        assertEquals(new BigDecimal("100.00"), resp.getMaxMarks());
+        assertEquals(new BigDecimal("40.00"), resp.getPassingMarks());
+        assertEquals(3, resp.getMaxAttempts());
+        assertEquals(new BigDecimal("50.00"), resp.getMinProgressPercentage());
+        assertTrue(resp.getRequirePrerequisites());
+        assertTrue(resp.getRequireEnrollment());
+        assertEquals("PUBLISHED", resp.getStatus());
+        assertTrue(resp.getIsRandomized());
+        assertEquals(42L, resp.getRandomSeed());
+        assertEquals(3, resp.getTotalSets());
+        assertEquals(QuestionCorrectionPolicy.DROP_AND_RESCALE, resp.getQuestionCorrectionPolicy());
+        assertEquals(5, resp.getQuestionCount());
+        assertTrue(resp.getIsInsideWindow());
+        assertEquals(baseNow, resp.getServerTime());
+
+        // getCourseExams for student vs instructor + getCorrectionPolicy
+        when(examRepository.findByCourseId(100)).thenReturn(List.of(standardExam));
+        assertEquals(1, examService.getCourseExams(student, 100).size());
+        assertEquals(1, examService.getCourseExams(instructor, 100).size());
+
+        when(enrollmentRepository.existsByStudentIdAndCourseId(20, 100)).thenReturn(false);
+        assertThrows(AccessDeniedException.class, () -> examService.getCorrectionPolicy(student, 1));
+        when(enrollmentRepository.existsByStudentIdAndCourseId(20, 100)).thenReturn(true);
+        QuestionCorrectionPolicyResponse policyResp = examService.getCorrectionPolicy(student, 1);
+        assertEquals(QuestionCorrectionPolicy.DROP_AND_RESCALE, policyResp.getPolicy());
+    }
 }
 

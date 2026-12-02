@@ -357,6 +357,60 @@ class QuestionCorrectionServiceTest {
         when(auth.getPrincipal()).thenReturn(primaryInstructor);
         assertSame(primaryInstructor, service.resolveUser(auth));
 
+        Authentication emailAuth = mock(Authentication.class);
+        when(emailAuth.getPrincipal()).thenReturn("alan@example.com");
+        when(userRepository.findByEmail("alan@example.com")).thenReturn(Optional.of(primaryInstructor));
+        assertSame(primaryInstructor, service.resolveUser(emailAuth));
+
         assertThrows(InvalidCredentialsException.class, () -> service.resolveUser(null));
+    }
+
+    @Test
+    @DisplayName("applyCorrection handles QUIZ DROP_AND_RESCALE, IN_PROGRESS skip, answer update, and full response fields")
+    void applyCorrection_Quiz_DropAndRescaleAndResponseMapping() {
+        when(reportedQuestionRepository.findById(20)).thenReturn(Optional.of(reportedQuestionQuiz));
+        when(questionRepository.findById(501)).thenReturn(Optional.of(question));
+        when(quizRepository.findById(401)).thenReturn(Optional.of(quiz));
+
+        QuizQuestion qq = new QuizQuestion(quiz, question, 1, BigDecimal.TEN, BigDecimal.ZERO, true);
+        when(quizQuestionRepository.findByQuizIdAndQuestionId(401, 501)).thenReturn(Optional.of(qq));
+
+        QuizAttempt inProgress = new QuizAttempt(quiz, student2, 1, LocalDateTime.now(), LocalDateTime.now().plusHours(1));
+        inProgress.setId(2001);
+        inProgress.setStatus(QuizAttemptStatus.IN_PROGRESS);
+
+        QuizAttempt submitted = new QuizAttempt(quiz, student1, 1, LocalDateTime.now().minusHours(1), LocalDateTime.now());
+        submitted.setId(2002);
+        submitted.setStatus(QuizAttemptStatus.SUBMITTED);
+        submitted.setObtainedMarks(BigDecimal.valueOf(45));
+
+        when(quizAttemptRepository.findByQuizId(401)).thenReturn(List.of(inProgress, submitted));
+        QuizAttemptAnswer ans = new QuizAttemptAnswer(submitted, question, "LRU", BigDecimal.ZERO, BigDecimal.TEN,
+                EvaluationStatus.INCORRECT, null, LocalDateTime.now());
+        when(quizAttemptAnswerRepository.findByAttemptIdAndQuestionId(2002, 501)).thenReturn(Optional.of(ans));
+        when(courseCompletionService.evaluate(student1, course)).thenReturn(new CompletionEvaluationResult());
+
+        ApplyQuestionCorrectionRequest req = new ApplyQuestionCorrectionRequest(
+                QuestionCorrectionPolicy.DROP_AND_RESCALE, "Flawed quiz question");
+        ApplyQuestionCorrectionResponse resp = service.applyCorrection(primaryInstructor, 20, req);
+
+        assertFalse(resp.isAlreadyApplied());
+        assertEquals(20, resp.getReportedQuestionId());
+        assertEquals(AssessmentType.QUIZ, resp.getAssessmentType());
+        assertEquals(401, resp.getAssessmentId());
+        assertEquals(501, resp.getQuestionId());
+        assertEquals(10, resp.getCourseId());
+        assertNotNull(resp.getAppliedAt());
+        assertEquals(QuestionCorrectionPolicy.DROP_AND_RESCALE, resp.getPolicy());
+        assertEquals(201, resp.getAppliedById());
+        assertEquals("Prof Alan", resp.getAppliedByName());
+        assertEquals(1, resp.getAffectedAttemptsCount());
+        assertEquals(1, resp.getAttemptResults().size());
+        assertEquals(EvaluationStatus.CORRECT, ans.getEvaluationStatus());
+        assertEquals(BigDecimal.TEN, ans.getAwardedMarks());
+        verify(quizAttemptAnswerRepository).save(ans);
+        verify(resultVersionRepository).save(any(ResultVersion.class));
+        verify(eventPublisher).publishEvent(any(QuestionCorrectionAppliedEvent.class));
+        verify(eventPublisher).publishEvent(any(StudentScoreCorrectedEvent.class));
     }
 }

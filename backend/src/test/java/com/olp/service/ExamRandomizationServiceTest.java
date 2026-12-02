@@ -276,4 +276,88 @@ class ExamRandomizationServiceTest {
         assertThrows(AccessDeniedException.class,
                 () -> randomizationService.configureBlueprint(unauthorizedInstructor, 1, request));
     }
+
+    @Test
+    void testGetBlueprintPreviewDefaultsShuffleEdgeCasesAndValidation() {
+        // Validation & role checks
+        assertThrows(com.olp.exception.InvalidCredentialsException.class,
+                () -> randomizationService.configureBlueprint(null, 1, null));
+        User student = new User("Bob", "bob@olp.com", "pw", "student", "active");
+        student.setId(77);
+        assertThrows(AccessDeniedException.class,
+                () -> randomizationService.configureBlueprint(student, 1, null));
+        when(examRepository.findById(999)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class,
+                () -> randomizationService.getBlueprint(instructor, 999));
+
+        // getBlueprint success + admin access + order mapping
+        when(examRepository.findById(1)).thenReturn(Optional.of(exam));
+        when(courseRepository.findById(100)).thenReturn(Optional.of(course));
+        ExamBlueprint bp = new ExamBlueprint(exam, "Graphs", "EASY", 1, new BigDecimal("5.00"), 1);
+        bp.setId(55);
+        when(examBlueprintRepository.findByExamIdOrderByOrderIndexAsc(1)).thenReturn(List.of(bp));
+
+        List<ExamBlueprintItemDto> fetched = randomizationService.getBlueprint(instructor, 1);
+        assertEquals(1, fetched.size());
+        assertEquals(55, fetched.get(0).getId());
+        assertEquals("Graphs", fetched.get(0).getTopic());
+        assertEquals("EASY", fetched.get(0).getDifficulty());
+        assertEquals(1, fetched.get(0).getQuestionCount());
+        assertEquals(new BigDecimal("5.00"), fetched.get(0).getMarksPerQuestion());
+        assertEquals(1, fetched.get(0).getOrderIndex());
+
+        User admin = new User("Admin", "admin@olp.com", "pw", "admin", "active");
+        admin.setId(1);
+        assertEquals(1, randomizationService.getBlueprint(admin, 1).size());
+
+        // previewExamSets with null seed & null setCount -> falls back to exam fields (randomSeed=12345L, totalSets=2)
+        List<Question> easyGraphs = questionPool.stream()
+                .filter(q -> "Graphs".equals(q.getTopic()) && "EASY".equals(q.getDifficulty()))
+                .toList();
+        when(questionRepository.findByCourseIdAndTopicAndDifficulty(100, "Graphs", "EASY")).thenReturn(easyGraphs);
+
+        ExamSetGenerationResponse previewDefault = randomizationService.previewExamSets(instructor, 1, null, null);
+        assertEquals(1, previewDefault.getExamId());
+        assertEquals("Midterm Assessment", previewDefault.getExamTitle());
+        assertEquals(12345L, previewDefault.getMasterSeed());
+        assertEquals(2, previewDefault.getTotalSetsGenerated());
+        assertEquals("SET_A", previewDefault.getVariants().get(0).getSetLabel());
+        assertEquals(12345L, previewDefault.getVariants().get(0).getSeed());
+        assertEquals("SET_B", previewDefault.getVariants().get(1).getSetLabel());
+        assertEquals(12345L + 31337L, previewDefault.getVariants().get(1).getSeed());
+
+        // previewExamSets throws when blueprint empty
+        when(examBlueprintRepository.findByExamIdOrderByOrderIndexAsc(1)).thenReturn(Collections.emptyList());
+        assertThrows(IllegalArgumentException.class,
+                () -> randomizationService.previewExamSets(instructor, 1, 100L, 1));
+
+        // configureBlueprint validation branches
+        ExamBlueprintRequest invalidRules = new ExamBlueprintRequest();
+        invalidRules.setRules(Collections.emptyList());
+        assertThrows(IllegalArgumentException.class,
+                () -> randomizationService.configureBlueprint(instructor, 1, invalidRules));
+
+        ExamBlueprintRequest badCount = new ExamBlueprintRequest();
+        badCount.setRules(List.of(new ExamBlueprintItemDto(null, "Graphs", "EASY", 0, BigDecimal.ONE, 1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> randomizationService.configureBlueprint(instructor, 1, badCount));
+
+        ExamBlueprintRequest badMarks = new ExamBlueprintRequest();
+        badMarks.setRules(List.of(new ExamBlueprintItemDto(null, "Graphs", "EASY", 1, BigDecimal.ZERO, 1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> randomizationService.configureBlueprint(instructor, 1, badMarks));
+
+        // shuffleOptions edge cases: blank / invalid JSON / single element
+        ExamRandomizationService.ShuffledOptionsResult nullRes = randomizationService.shuffleOptions(null, 1L);
+        assertNull(nullRes.getShuffledJson());
+        assertTrue(nullRes.getPermutation().isEmpty());
+
+        ExamRandomizationService.ShuffledOptionsResult singleRes = randomizationService.shuffleOptions("[\"Only\"]", 1L);
+        assertEquals("[\"Only\"]", singleRes.getShuffledJson());
+        assertTrue(singleRes.getPermutation().isEmpty());
+
+        ExamRandomizationService.ShuffledOptionsResult badJsonRes = randomizationService.shuffleOptions("not-json", 1L);
+        assertEquals("not-json", badJsonRes.getShuffledJson());
+        assertTrue(badJsonRes.getPermutation().isEmpty());
+    }
 }

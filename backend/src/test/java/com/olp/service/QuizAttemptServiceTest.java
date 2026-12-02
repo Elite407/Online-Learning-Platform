@@ -586,4 +586,85 @@ class QuizAttemptServiceTest {
                 assertEquals(BigDecimal.ZERO, studentSummary.getResults().get(0).getAwardedMarks());
                 assertNull(studentSummary.getResults().get(0).getFeedback());
         }
+
+        @Test
+        void testAttemptQuestionsAutosaveStatusAndPublishedSummary_KillsMappingAndVisibilityMutants() {
+                publishedQuiz.setShowCorrectAnswers(true);
+                publishedQuiz.setFeedbackReleased(true);
+                publishedQuiz.setNegativeMarking(true);
+                publishedQuiz.setPartialMarking(true);
+                publishedQuiz.setNumericTolerance(new BigDecimal("0.05"));
+
+                QuizAttempt inProgress = new QuizAttempt(
+                                publishedQuiz, enrolledStudent, 1, baseTime, baseTime.plusMinutes(30));
+                inProgress.setId(901);
+                inProgress.setStatus(QuizAttemptStatus.IN_PROGRESS);
+                inProgress.setObtainedMarks(new BigDecimal("6.00"));
+
+                Question q1 = new Question(course, instructor, "Numerical Pi?", QuestionType.NUMERICAL, null, "3.14",
+                                new BigDecimal("4.00"), new BigDecimal("1.00"));
+                q1.setId(501);
+                q1.setNumericalTolerance(new BigDecimal("0.02"));
+                QuizQuestion qq1 = new QuizQuestion(publishedQuiz, q1, 1, new BigDecimal("4.00"), new BigDecimal("0.50"), true);
+
+                when(enrollmentRepository.existsByStudentIdAndCourseId(3, 10)).thenReturn(true);
+                when(quizRepository.findByIdWithDetails(100)).thenReturn(Optional.of(publishedQuiz));
+                when(quizAttemptRepository.findByIdAndQuizId(901, 100)).thenReturn(Optional.of(inProgress));
+                when(quizQuestionRepository.findByQuizIdOrderByOrderIndexAsc(100)).thenReturn(List.of(qq1));
+                when(quizAttemptRepository.countByQuizIdAndStudentId(100, 3)).thenReturn(1L);
+
+                // getStudentQuizAttempts + getQuizAttemptStatus
+                when(quizAttemptRepository.findByQuizIdAndStudentIdOrderByAttemptNumberDesc(100, 3))
+                                .thenReturn(List.of(inProgress));
+                List<QuizAttemptResponse> attempts = attemptService.getStudentQuizAttempts(enrolledStudent, 100);
+                assertEquals(1, attempts.size());
+                assertEquals(1, attempts.get(0).getRemainingAttempts());
+                assertEquals(1800L, attempts.get(0).getRemainingSeconds());
+                assertTrue(attempts.get(0).getNegativeMarking());
+                assertTrue(attempts.get(0).getPartialMarking());
+
+                QuizAttemptResponse statusResp = attemptService.getQuizAttemptStatus(enrolledStudent, 100, 901);
+                assertEquals(901, statusResp.getId());
+                assertEquals("IN_PROGRESS", statusResp.getStatus());
+
+                // getAttemptQuestions with saved answer & effective tolerance
+                QuizAttemptAnswer savedAns = new QuizAttemptAnswer(inProgress, q1, "3.14",
+                                BigDecimal.ZERO, new BigDecimal("4.00"), EvaluationStatus.UNANSWERED, null, baseTime);
+                when(quizAttemptAnswerRepository.findByAttemptId(901)).thenReturn(List.of(savedAns));
+                List<com.olp.dto.StudentQuizQuestionDto> qs = attemptService.getAttemptQuestions(enrolledStudent, 100, 901);
+                assertEquals(1, qs.size());
+                assertEquals("3.14", qs.get(0).getSavedAnswer());
+                assertEquals(new BigDecimal("0.50"), qs.get(0).getNegativeMarks());
+                assertEquals(new BigDecimal("0.02"), qs.get(0).getNumericalTolerance());
+                assertTrue(qs.get(0).getPartialMarking());
+
+                // saveAttemptAnswer updates existing saved answer
+                com.olp.dto.SaveAnswerRequest saveReq = new com.olp.dto.SaveAnswerRequest();
+                saveReq.setQuestionId(501);
+                saveReq.setSelectedAnswer("3.15");
+                attemptService.saveAttemptAnswer(enrolledStudent, 100, 901, saveReq);
+                verify(quizAttemptAnswerRepository).save(argThat(a -> "3.15".equals(a.getSubmittedAnswer())));
+
+                // getAttemptEvaluation counts all EvaluationStatus buckets + PUBLISHED sub-buckets + grader info
+                inProgress.setStatus(QuizAttemptStatus.SUBMITTED);
+                inProgress.setIsPublished(true);
+                inProgress.setGrader(instructor);
+                inProgress.setOverallFeedback("Well done");
+                inProgress.setFeedbackAt(baseTime.plusHours(1));
+
+                Question q2 = new Question(course, instructor, "Q2", QuestionType.MULTIPLE_CHOICE, "[]", "B", BigDecimal.TEN, BigDecimal.ZERO);
+                q2.setId(502);
+                QuizAttemptAnswer a1 = new QuizAttemptAnswer(inProgress, q1, "3.14", new BigDecimal("4.00"), new BigDecimal("4.00"), EvaluationStatus.PUBLISHED, "Exact", baseTime);
+                QuizAttemptAnswer a2 = new QuizAttemptAnswer(inProgress, q2, "A", new BigDecimal("2.00"), BigDecimal.TEN, EvaluationStatus.PARTIALLY_CORRECT, "Close", baseTime);
+                QuizAttemptAnswer a3 = new QuizAttemptAnswer(inProgress, q2, "", BigDecimal.ZERO, BigDecimal.TEN, EvaluationStatus.UNANSWERED, null, baseTime);
+                when(quizAttemptAnswerRepository.findByAttemptId(901)).thenReturn(List.of(a1, a2, a3));
+
+                QuizEvaluationSummary evalSummary = attemptService.getAttemptEvaluation(enrolledStudent, 100, 901);
+                assertEquals(1, evalSummary.getGraderId());
+                assertEquals("Dr. Owner", evalSummary.getGraderName());
+                assertEquals("3.14", evalSummary.getResults().get(0).getCorrectAnswer());
+                assertEquals(1, evalSummary.getCorrectCount());
+                assertEquals(1, evalSummary.getPartiallyCorrectCount());
+                assertEquals(1, evalSummary.getUnansweredCount());
+        }
 }

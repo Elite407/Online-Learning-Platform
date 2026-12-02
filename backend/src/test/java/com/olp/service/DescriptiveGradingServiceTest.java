@@ -516,4 +516,57 @@ class DescriptiveGradingServiceTest {
         assertEquals("Awesome job!", res.getOverallFeedback());
         assertTrue(res.isPublished());
     }
+
+    @Test
+    void testQueuesSubmissionDetailsAndAnswerPublish_KillsRemainingMutants() {
+        // Empty courses short-circuit
+        User noCourseInst = new User("None", "none@olp.com", "h", "instructor", "active");
+        noCourseInst.setId(99);
+        when(courseRepository.findByInstructorIdOrderByIdAsc(99)).thenReturn(List.of());
+        assertTrue(gradingService.getGradingQueue(noCourseInst, null, null, null).isEmpty());
+        PageResponse<DescriptiveSubmissionResponse> emptyPage = gradingService.getGradingQueuePaged(noCourseInst, null, null, null, 0, 10);
+        assertEquals(0, emptyPage.getTotalElements());
+
+        // Non-empty queue & paged with quizId verification + status filter
+        when(quizRepository.findById(200)).thenReturn(Optional.of(quiz));
+        when(quizAttemptAnswerRepository.findDescriptiveGradingQueue(Set.of(50), 50, 200, EvaluationStatus.EVALUATED_UNPUBLISHED))
+                .thenReturn(List.of(answer));
+        List<DescriptiveSubmissionResponse> queue = gradingService.getGradingQueue(instructor, 50, 200, "EVALUATED_UNPUBLISHED");
+        assertEquals(1, queue.size());
+        assertEquals(500, queue.get(0).getAnswerId());
+
+        when(quizAttemptAnswerRepository.findDescriptiveGradingQueuePaged(Set.of(50), 50, 200, EvaluationStatus.MANUAL_GRADING_REQUIRED, PageRequest.of(0, 10)))
+                .thenReturn(new PageImpl<>(List.of(answer)));
+        PageResponse<DescriptiveSubmissionResponse> paged = gradingService.getGradingQueuePaged(instructor, 50, 200, "MANUAL_GRADING_REQUIRED", 0, 10);
+        assertEquals(1, paged.getTotalElements());
+
+        // getSubmissionDetails
+        assertThrows(IllegalArgumentException.class, () -> gradingService.getSubmissionDetails(instructor, null));
+        when(quizAttemptAnswerRepository.findByIdWithDetails(500)).thenReturn(Optional.of(answer));
+        assertEquals(500, gradingService.getSubmissionDetails(instructor, 500).getAnswerId());
+
+        // addOrUpdateAnswerFeedback with publish=true recalculates score & updates evaluatedAt
+        when(quizAttemptAnswerRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(quizAttemptRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(quizAttemptAnswerRepository.findByAttemptId(300)).thenReturn(List.of(answer));
+        answer.setAwardedMarks(new BigDecimal("18.0"));
+
+        AnswerFeedbackRequest pubFeedback = new AnswerFeedbackRequest("Great analysis", true);
+        AnswerFeedbackResponse ansFbResp = gradingService.addOrUpdateAnswerFeedback(instructor, 500, pubFeedback);
+        assertEquals("PUBLISHED", ansFbResp.getEvaluationStatus());
+        assertNotNull(answer.getEvaluatedAt());
+        assertEquals(new BigDecimal("18.0"), attempt.getObtainedMarks());
+
+        // Cannot edit after published
+        assertThrows(IllegalStateException.class,
+                () -> gradingService.addOrUpdateAnswerFeedback(instructor, 500, new AnswerFeedbackRequest("Late edit", false)));
+
+        // addOrUpdateSubmissionFeedback with publish=true on unpublished attempt
+        attempt.setIsPublished(false);
+        when(quizAttemptRepository.findById(300)).thenReturn(Optional.of(attempt));
+        SubmissionFeedbackRequest pubSubReq = new SubmissionFeedbackRequest("Final summary", true);
+        SubmissionFeedbackResponse subResp = gradingService.addOrUpdateSubmissionFeedback(instructor, 300, pubSubReq);
+        assertTrue(subResp.isPublished());
+        assertEquals("Final summary", subResp.getOverallFeedback());
+    }
 }

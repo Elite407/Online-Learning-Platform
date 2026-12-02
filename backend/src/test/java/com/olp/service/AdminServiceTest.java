@@ -836,4 +836,92 @@ ReflectionTestUtils.setField(adminService, "reviewRepository", reviewRepository)
       assertNull(list.get(0).getAverageRating());
       assertEquals(0L, list.get(0).getTotalReviews());
   }
+
+  @Test
+  void testCreateUser_ValidationsTempPasswordEmailAndPerformanceSorts() {
+      assertThrows(IllegalArgumentException.class, () -> adminService.createUser(null));
+      assertThrows(IllegalArgumentException.class,
+              () -> adminService.createUser(new com.olp.dto.AdminCreateUserRequest("  ", "a@test.com", "student", "Pass1234!")));
+      assertThrows(IllegalArgumentException.class,
+              () -> adminService.createUser(new com.olp.dto.AdminCreateUserRequest("Alice", "  ", "student", "Pass1234!")));
+      assertThrows(IllegalArgumentException.class,
+              () -> adminService.createUser(new com.olp.dto.AdminCreateUserRequest("Alice", "a@test.com", "admin", "Pass1234!")));
+
+      when(userRepository.existsByEmail("dup@test.com")).thenReturn(true);
+      assertThrows(DuplicateEmailException.class,
+              () -> adminService.createUser(new com.olp.dto.AdminCreateUserRequest("Alice", "dup@test.com", "student", "Pass1234!")));
+
+      when(userRepository.existsByEmail("short@test.com")).thenReturn(false);
+      assertThrows(IllegalArgumentException.class,
+              () -> adminService.createUser(new com.olp.dto.AdminCreateUserRequest("Alice", "short@test.com", "student", "1234567")));
+
+      // Blank password triggers 12-char temp password generation & sends email
+      when(userRepository.existsByEmail("temp@test.com")).thenReturn(false);
+      when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+          User saved = inv.getArgument(0);
+          saved.setId(55);
+          return saved;
+      });
+
+      AdminUserResponse created = adminService.createUser(
+              new com.olp.dto.AdminCreateUserRequest("New Inst", "  TEMP@Test.com ", "INSTRUCTOR", " "));
+      assertEquals(55, created.getId());
+      assertEquals("New Inst", created.getName());
+      assertEquals("temp@test.com", created.getEmail());
+      assertEquals("instructor", created.getRole());
+      assertEquals("active", created.getAccountStatus());
+      verify(emailService).sendAccountCreatedEmail(eq("temp@test.com"), eq("New Inst"), eq("instructor"),
+              argThat(pw -> pw != null && pw.length() == 12));
+
+      // Instructor performance sort branches + null row filtering
+      when(courseRepository.summarizeCoursesByInstructor()).thenReturn(java.util.Arrays.asList(
+              null,
+              new Object[]{2, "Dr. Beta", "beta@olp.com", 2L, 1L},
+              new Object[]{3, "Dr. Alpha", "alpha@olp.com", 4L, 3L}
+      ));
+      when(enrollmentRepository.countEnrollmentsByInstructor()).thenReturn(List.of(
+              new Object[]{2, 10L},
+              new Object[]{3, 20L}
+      ));
+      when(certificateRepository.countCertificatesByInstructor()).thenReturn(List.of(
+              new Object[]{2, 5L},
+              new Object[]{3, 4L}
+      ));
+      when(reviewRepository.summarizeRatingsByInstructor()).thenReturn(List.of(
+              new Object[]{2, 4.0, 0L},
+              new Object[]{3, 4.9, 5L}
+      ));
+
+      List<InstructorPerformanceResponse> byNameAsc = adminService.getInstructorPerformance("instructorName", "asc");
+      assertEquals(2, byNameAsc.size());
+      assertEquals("Dr. Alpha", byNameAsc.get(0).getInstructorName());
+      assertNull(byNameAsc.get(1).getAverageRating());
+
+      List<InstructorPerformanceResponse> byPubDesc = adminService.getInstructorPerformance("publishedCourses", "desc");
+      assertEquals(3, byPubDesc.get(0).getInstructorId());
+
+      List<InstructorPerformanceResponse> byCompAsc = adminService.getInstructorPerformance("completionRate", "asc");
+      assertEquals(3, byCompAsc.get(0).getInstructorId()); // 20.0 < 50.0
+
+      List<InstructorPerformanceResponse> byRatingDesc = adminService.getInstructorPerformance("averageRating", "desc");
+      assertEquals(2, byRatingDesc.get(0).getInstructorId()); // nullsLast.reversed() puts null first
+      assertEquals(3, byRatingDesc.get(1).getInstructorId());
+      List<InstructorPerformanceResponse> byRatingAsc = adminService.getInstructorPerformance("averageRating", "asc");
+      assertEquals(3, byRatingAsc.get(0).getInstructorId());
+      assertEquals(2, byRatingAsc.get(1).getInstructorId());
+
+      // getCourses with null instructor & status covers toAdminCourseResponse branches
+      Course orphanCourse = new Course();
+      orphanCourse.setId(90);
+      orphanCourse.setTitle("Orphan");
+      orphanCourse.setStatus((CourseStatus) null);
+      orphanCourse.setRejectionReason("Missing video");
+      when(courseRepository.findCoursesWithFilters(eq(null), eq(null), any(Pageable.class)))
+              .thenReturn(new PageImpl<>(List.of(orphanCourse)));
+      PageResponse<AdminCourseResponse> coursePage = adminService.getCourses(null, null, 0, 10, "createdAt", "asc");
+      assertEquals(1, coursePage.getContent().size());
+      assertNull(coursePage.getContent().get(0).getInstructorId());
+      assertNull(coursePage.getContent().get(0).getStatus());
+      assertEquals("Missing video", coursePage.getContent().get(0).getRejectionReason());
+  }
 }

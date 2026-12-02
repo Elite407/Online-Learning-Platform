@@ -9,6 +9,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
@@ -297,5 +298,104 @@ class StudentAiLearningServiceTest {
         assertEquals("Dynamic executive summary from synthesis engine.", res.getSummary());
         assertEquals(2, res.getKeyTakeaways().size());
         verify(llmOrchestrationService).generateContextualSummary(eq(50), eq("MATERIAL"), eq(101), eq("Linear Regression Summary Slides"), anyString());
+    }
+
+    @Test
+    void testWeakTopicsRecommendationsAndAskWithPdf_CoversAllBranchesAndBoundaries() {
+        // 1. identifyWeakTopics: STRONG (>=80%), MODERATE (60-79%), WEAK (<60%) + default "General"
+        Course courseWithTitle = new Course();
+        courseWithTitle.setId(50);
+        courseWithTitle.setTitle("Algorithms");
+        when(courseRepository.findById(50)).thenReturn(Optional.of(courseWithTitle));
+
+        Question qStrong = new Question(); qStrong.setId(1); qStrong.setTopic("Trees");
+        Question qMod1 = new Question(); qMod1.setId(2); qMod1.setTopic("DP");
+        Question qMod2 = new Question(); qMod2.setId(3); qMod2.setTopic("DP");
+        Question qWeak = new Question(); qWeak.setId(4); qWeak.setTopic("Graphs"); qWeak.setQuestionText("Explain BFS");
+        Question qBlankTopic = new Question(); qBlankTopic.setId(5); qBlankTopic.setTopic(" ");
+
+        List<QuizAttemptAnswer> answers = List.of(
+                new QuizAttemptAnswer(null, qStrong, "A", BigDecimal.ONE, BigDecimal.ONE, EvaluationStatus.CORRECT, null, null),
+                new QuizAttemptAnswer(null, qMod1, "A", BigDecimal.ONE, BigDecimal.ONE, EvaluationStatus.CORRECT, null, null),
+                new QuizAttemptAnswer(null, qMod2, "B", BigDecimal.ONE, BigDecimal.TEN, EvaluationStatus.CORRECT, null, null),
+                // Add 2 more MOD so DP is 3/5 = 60% (exact MODERATE boundary!)
+                new QuizAttemptAnswer(null, qMod1, "A", BigDecimal.ONE, BigDecimal.ONE, EvaluationStatus.CORRECT, null, null),
+                new QuizAttemptAnswer(null, qMod2, "X", BigDecimal.ZERO, BigDecimal.ONE, EvaluationStatus.INCORRECT, null, null),
+                new QuizAttemptAnswer(null, qMod2, "X", BigDecimal.ZERO, BigDecimal.ONE, EvaluationStatus.INCORRECT, null, null),
+                // Graphs 0/1 = 0% (WEAK)
+                new QuizAttemptAnswer(null, qWeak, "X", BigDecimal.ZERO, BigDecimal.ONE, EvaluationStatus.INCORRECT, null, null),
+                // Blank topic -> "General" 1/1 = 100% (STRONG)
+                new QuizAttemptAnswer(null, qBlankTopic, "Y", new BigDecimal("0.5"), BigDecimal.ONE, EvaluationStatus.PARTIALLY_CORRECT, null, null)
+        );
+        when(quizAttemptAnswerRepository.findStudentAnswersByCourse(10, 50)).thenReturn(answers);
+
+        WeakTopicsResponse weak = aiLearningService.identifyWeakTopics(student, 50);
+        assertEquals(8, weak.getTotalQuestionsEvaluated());
+        assertEquals(List.of("Graphs"), weak.getWeakTopics());
+        assertTrue(weak.getFeedbackSummary().contains("Graphs"));
+        assertTrue(weak.getTopicBreakdown().stream().anyMatch(t -> "Trees".equals(t.getTopic()) && "STRONG".equals(t.getStatus())));
+        assertTrue(weak.getTopicBreakdown().stream().anyMatch(t -> "DP".equals(t.getTopic()) && "MODERATE".equals(t.getStatus())));
+        assertTrue(weak.getTopicBreakdown().stream().anyMatch(t -> "General".equals(t.getTopic()) && "STRONG".equals(t.getStatus())));
+
+        // 2. recommendLearningResources matching + fallback material fill + practice question
+        Lecture matchingLec = new Lecture(courseWithTitle, "Graphs & Shortest Paths", "https://youtu.be/abc12345678", 1);
+        matchingLec.setId(11);
+        LectureMaterial mat1 = new LectureMaterial(11, "Graphs Notes", "/files/g.pdf", "pdf", true);
+        mat1.setId(21);
+        LectureMaterial mat2 = new LectureMaterial(11, "General Review", "/files/r.pdf", "pdf", true);
+        mat2.setId(22);
+
+        when(lectureRepository.findByCourseIdOrderByOrderIndexAsc(50)).thenReturn(List.of(matchingLec));
+        when(lectureMaterialRepository.findActiveMaterialsByCourseId(50)).thenReturn(List.of(mat1, mat2));
+        when(questionRepository.findByCourseIdAndTopicAndDifficulty(50, "Graphs", null)).thenReturn(List.of(qWeak));
+
+        ResourceRecommendationResponse rec = aiLearningService.recommendLearningResources(student, 50);
+        assertEquals(1, rec.getRecommendedLectures().size());
+        assertEquals(2, rec.getRecommendedMaterials().size());
+        assertEquals(1, rec.getRecommendedPracticeQuestions().size());
+        assertEquals("MEDIUM", rec.getRecommendedPracticeQuestions().get(0).getDifficulty());
+
+        // 3. askAssistantWithPdf: validation, lecture YouTube ID extraction, lesson path, and fallback
+        assertThrows(IllegalArgumentException.class,
+                () -> aiLearningService.askAssistantWithPdf(student, 50, " ", null, null, null));
+        when(enrollmentRepository.existsByStudentIdAndCourseId(10, 50)).thenReturn(false);
+        assertThrows(AccessDeniedException.class,
+                () -> aiLearningService.askAssistantWithPdf(student, 50, "Explain?", null, null, null));
+
+        when(enrollmentRepository.existsByStudentIdAndCourseId(10, 50)).thenReturn(true);
+        when(lectureRepository.findByIdAndCourseId(11, 50)).thenReturn(Optional.of(matchingLec));
+        RagAskResponse mockRag = new RagAskResponse();
+        mockRag.setAnswer("BFS uses a queue");
+        mockRag.setMode("GEMINI_RAG");
+        when(llmOrchestrationService.askWithPdfRag(
+                eq("What is BFS?"), any(byte[].class), eq("slides.pdf"), eq("abc12345678"),
+                eq("Graphs & Shortest Paths"), eq("Algorithms"), isNull())).thenReturn(mockRag);
+        when(llmOrchestrationService.generateFollowUps(anyString(), anyString(), any()))
+                .thenReturn(List.of("Follow-up 1"));
+        when(aiLearningQueryRepository.save(any(AiLearningQuery.class))).thenAnswer(inv -> {
+            AiLearningQuery q = inv.getArgument(0);
+            q.setId(901);
+            return q;
+        });
+
+        MockMultipartFile pdf = new MockMultipartFile("file", "slides.pdf", "application/pdf", "pdf".getBytes());
+        RagAskResponse ragOut = aiLearningService.askAssistantWithPdf(student, 50, "What is BFS?", 11, null, pdf);
+        assertEquals(901, ragOut.getQueryId());
+        assertEquals(50, ragOut.getCourseId());
+        assertEquals(List.of("Follow-up 1"), ragOut.getSuggestedFollowUps());
+
+        // Lesson context path with watch?v= ID extraction
+        Lesson lesson = new Lesson();
+        lesson.setId(77);
+        lesson.setTitle("DFS Lesson");
+        lesson.setContent("DFS uses stack");
+        lesson.setContentUrl("https://www.youtube.com/watch?v=xyz98765432");
+        when(lessonRepository.findById(77)).thenReturn(Optional.of(lesson));
+        when(llmOrchestrationService.askWithPdfRag(
+                eq("Why stack?"), isNull(), isNull(), eq("xyz98765432"),
+                eq("DFS Lesson"), eq("Algorithms"), eq("DFS uses stack"))).thenReturn(mockRag);
+
+        assertEquals("BFS uses a queue",
+                aiLearningService.askAssistantWithPdf(student, 50, "Why stack?", null, 77, null).getAnswer());
     }
 }

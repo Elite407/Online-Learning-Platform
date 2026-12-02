@@ -108,4 +108,72 @@ class MasteryServiceTest {
         assertTrue(mRec.getTheta().doubleValue() > 0.5, "Strong student theta should converge positively");
         assertEquals(50, stats.getTimesServed());
     }
+
+    @Test
+    void testColdStartLookupHalfLifeDoublingAndBoundaries_KillsRemainingMutants() {
+        // Null guards & empty lookups
+        masteryService.seedColdStartMastery(null, course);
+        masteryService.seedColdStartMastery(student, null);
+        verify(masteryRepository, never()).save(any());
+        assertTrue(masteryService.getStudentMasteryForCourse(null, 10).isEmpty());
+        assertTrue(masteryService.getStudentMasteryForCourse(1, null).isEmpty());
+
+        // seedColdStartMastery creates missing subtopics only
+        when(subtopicRepository.findByCourseId(10)).thenReturn(List.of(recursion, complexity));
+        when(masteryRepository.findByStudentIdAndSubtopicId(1, 100)).thenReturn(Optional.empty());
+        when(masteryRepository.findByStudentIdAndSubtopicId(1, 101))
+                .thenReturn(Optional.of(new StudentSubtopicMastery(student, complexity)));
+        masteryService.seedColdStartMastery(student, course);
+        verify(masteryRepository, times(1)).save(argThat(m -> m.getSubtopic().getId().equals(100)));
+
+        when(masteryRepository.findByStudentIdAndCourseId(1, 10))
+                .thenReturn(List.of(new StudentSubtopicMastery(student, recursion)));
+        assertEquals(1, masteryService.getStudentMasteryForCourse(1, 10).size());
+
+        // computeRecallProbability boundaries: null mastery/lastCorrectAt -> 0.5; halfLife <= 0 falls back to 1.0
+        assertEquals(0.5, masteryService.computeRecallProbability(null, LocalDateTime.now()));
+        StudentSubtopicMastery zeroHl = new StudentSubtopicMastery(student, recursion);
+        zeroHl.setHalfLifeDays(BigDecimal.ZERO);
+        LocalDateTime now = LocalDateTime.now();
+        zeroHl.setLastCorrectAt(now.minusDays(1));
+        assertEquals(0.5, masteryService.computeRecallProbability(zeroHl, now), 0.01);
+
+        // sigmoid & difficultyPrior exact checks
+        assertEquals(0.5, MasteryService.sigmoid(0.0), 1e-9);
+        assertEquals(-0.5, MasteryService.difficultyPrior("EASY"));
+        assertEquals(0.5, MasteryService.difficultyPrior("HARD"));
+        assertEquals(0.0, MasteryService.difficultyPrior(null));
+
+        // recordOutcome: null guard, question.getSubtopics fallback, >=12h half-life doubling, and responseSeconds avg
+        masteryService.recordOutcome(null, new Question(), BigDecimal.ONE, 5);
+        Question q = new Question();
+        q.setId(88);
+        q.setDifficulty("HARD");
+        q.setSubtopics(List.of(new QuestionSubtopic(q, recursion, BigDecimal.ONE, "MANUAL")));
+
+        StudentSubtopicMastery m = new StudentSubtopicMastery(student, recursion);
+        m.setTheta(BigDecimal.ZERO);
+        m.setAttempts(0);
+        m.setHalfLifeDays(new BigDecimal("4.0"));
+        m.setLastCorrectAt(now.minusHours(12));
+        QuestionStats stats = new QuestionStats(q, new BigDecimal("0.50"));
+        stats.setTimesServed(1);
+        stats.setTimesCorrect(0);
+        stats.setAvgSeconds(new BigDecimal("10.00"));
+
+        when(questionStatsRepository.findById(88)).thenReturn(Optional.of(stats));
+        when(questionSubtopicRepository.findByQuestionIdWithSubtopic(88)).thenReturn(List.of());
+        when(masteryRepository.findByStudentIdAndSubtopicId(1, 100)).thenReturn(Optional.of(m));
+        when(masteryRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(questionStatsRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        masteryService.recordOutcome(student, q, new BigDecimal("0.999"), 0);
+        assertEquals(new BigDecimal("8.000"), m.getHalfLifeDays());
+        assertEquals(1, m.getAttempts());
+        assertEquals(1, m.getCorrectCount());
+        assertEquals(2, stats.getTimesServed());
+        assertEquals(1, stats.getTimesCorrect());
+        assertEquals(new BigDecimal("5.00"), stats.getAvgSeconds());
+        assertTrue(stats.getEloDifficulty().doubleValue() < 0.50);
+    }
 }

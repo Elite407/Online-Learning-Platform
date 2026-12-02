@@ -123,4 +123,43 @@ class PaymentPolicyServiceTest {
         when(audit.exists("policy-order-MISSING")).thenReturn(false);
         assertEquals(new BigDecimal("0.20"), policyService.forOrder("MISSING").get("commissionRate"));
     }
+
+    @Test
+    void updateCourseSimpleSnapshotAndRateBoundaries_KillsMutants() {
+        User student = new User("Stu", "s@olp.test", "hash", "student");
+        student.setId(2);
+        assertThrows(AccessDeniedException.class,
+                () -> policyService.updateCourse(student, 10, new BigDecimal("500.00"), new BigDecimal("0.18")));
+        assertThrows(AccessDeniedException.class,
+                () -> policyService.updateCourse(null, 10, new BigDecimal("500.00"), new BigDecimal("0.18")));
+        assertThrows(IllegalArgumentException.class,
+                () -> policyService.updateCourse(admin(), 0, new BigDecimal("500.00"), new BigDecimal("0.18")));
+        assertThrows(IllegalArgumentException.class,
+                () -> policyService.updateCourse(admin(), 10, BigDecimal.ZERO, new BigDecimal("0.18")));
+        assertThrows(IllegalArgumentException.class,
+                () -> policyService.updateCourse(admin(), 10, new BigDecimal("1000000.01"), new BigDecimal("0.18")));
+        assertThrows(IllegalArgumentException.class,
+                () -> policyService.updateCourse(admin(), 10, new BigDecimal("500.00"), new BigDecimal("1.0001")));
+        assertThrows(IllegalArgumentException.class,
+                () -> policyService.updateCourse(admin(), 10, new BigDecimal("500.00"), new BigDecimal("0.12345")));
+
+        Map<String, Object> courseUpdated = policyService.updateCourse(
+                admin(), 1, new BigDecimal("1000000.00"), BigDecimal.ZERO);
+        assertEquals(1, courseUpdated.get("courseId"));
+        assertEquals(new BigDecimal("1000000.00"), courseUpdated.get("price"));
+        assertEquals(BigDecimal.ZERO, courseUpdated.get("taxRate"));
+        assertEquals(1, courseUpdated.get("actorId"));
+        verify(locks).lockStudent(1);
+        verify(audit).record(startsWith("course-policy-"), eq("course.policy"), eq(courseUpdated));
+
+        when(audit.list("financial.policy")).thenReturn(List.of());
+        policyService.snapshot("ORD-SIMPLE");
+        verify(audit).record(eq("policy-order-ORD-SIMPLE"), eq("order.policy"),
+                argThat(m -> new BigDecimal("0.18").equals(m.get("commissionTaxRate"))));
+
+        // Exact rate boundary: commission=1.0, tax=0.0, 4 decimal places accepted
+        Map<String, Object> boundaryUpdate = policyService.update(
+                admin(), BigDecimal.ONE, BigDecimal.ZERO, new BigDecimal("1000000.00"));
+        assertEquals(BigDecimal.ONE, boundaryUpdate.get("commissionRate"));
+    }
 }

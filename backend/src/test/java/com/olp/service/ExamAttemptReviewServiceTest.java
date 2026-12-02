@@ -371,4 +371,78 @@ class ExamAttemptReviewServiceTest {
         assertEquals(1, history.size());
         assertEquals("FLAG", history.get(0).getAction());
     }
+
+    @Test
+    @DisplayName("Review response maps all audit/escalation fields and supports admin & co-instructor listing")
+    void testReviewDetailsHistoryFieldsAndAdminCollabListing_KillsMutants() {
+        attempt.setAttemptNumber(2);
+        attempt.setTabSwitchCount(4);
+        attempt.setFullscreenExitCount(1);
+        attempt.setMonitoringFlags("TAB_SWITCH");
+        attempt.setObtainedMarks(new BigDecimal("42.5"));
+        attempt.setTotalMarks(new BigDecimal("50.0"));
+        attempt.setReviewStatus(ExamAttemptReviewStatus.PENDING);
+
+        when(examAttemptRepository.findById(300)).thenReturn(Optional.of(attempt));
+        when(examAttemptRepository.save(any(ExamAttempt.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reviewHistoryRepository.save(any(ExamAttemptReviewHistory.class))).thenAnswer(inv -> {
+            ExamAttemptReviewHistory h = inv.getArgument(0);
+            h.setId(801);
+            return h;
+        });
+
+        ExamAttemptReviewResponse escResp = service.reviewAttempt(
+                ownerInstructor, 300,
+                new ExamAttemptReviewRequest("ESCALATE", "Serious breach", "Cheating", "ZERO_SCORE"));
+
+        assertEquals(300, escResp.getAttemptId());
+        assertEquals(exam.getId(), escResp.getExamId());
+        assertEquals(exam.getTitle(), escResp.getExamTitle());
+        assertEquals(100, escResp.getCourseId());
+        assertEquals(20, escResp.getStudentId());
+        assertEquals("Student Alice", escResp.getStudentName());
+        assertEquals(2, escResp.getAttemptNumber());
+        assertEquals(ExamAttemptReviewStatus.ESCALATED, escResp.getReviewStatus());
+        assertEquals(10, escResp.getReviewedById());
+        assertEquals("Dr. Owner", escResp.getReviewedByName());
+        assertNotNull(escResp.getReviewedAt());
+        assertNotNull(escResp.getEscalatedAt());
+        assertEquals("Cheating", escResp.getEscalationReason());
+        assertEquals("ZERO_SCORE", escResp.getEscalationRecommendation());
+        assertEquals(4, escResp.getTabSwitchCount());
+        assertEquals(1, escResp.getFullscreenExitCount());
+        assertEquals("TAB_SWITCH", escResp.getMonitoringFlags());
+        assertEquals(new BigDecimal("42.5"), escResp.getObtainedMarks());
+        assertEquals(new BigDecimal("50.0"), escResp.getTotalMarks());
+        assertNotNull(escResp.getMessage());
+
+        // getAttemptReviewDetails returns history with all DTO fields
+        ExamAttemptReviewHistory h = new ExamAttemptReviewHistory(
+                attempt, "PENDING", "ESCALATED", "ESCALATE", "Serious breach", "ZERO_SCORE",
+                ownerInstructor, LocalDateTime.now(fixedClock));
+        h.setId(801);
+        when(reviewHistoryRepository.findByAttemptIdOrderByCreatedAtDesc(300)).thenReturn(List.of(h));
+        ExamAttemptReviewResponse details = service.getAttemptReviewDetails(ownerInstructor, 300);
+        assertEquals(1, details.getHistory().size());
+        ExamAttemptReviewHistoryResponse hd = details.getHistory().get(0);
+        assertEquals(801, hd.getId());
+        assertEquals(300, hd.getAttemptId());
+        assertEquals("PENDING", hd.getPreviousStatus());
+        assertEquals("ESCALATED", hd.getNewStatus());
+        assertEquals("Serious breach", hd.getNotes());
+        assertEquals("ZERO_SCORE", hd.getRecommendation());
+        assertEquals(10, hd.getReviewedById());
+        assertEquals("Dr. Owner", hd.getReviewedByName());
+        assertNotNull(hd.getCreatedAt());
+
+        // Admin listing queries all courses; co-instructor queries courseInstructorRepository
+        when(courseRepository.findAll()).thenReturn(List.of(course));
+        when(examAttemptRepository.findFlaggedByCourseIds(List.of(100), null)).thenReturn(List.of(attempt));
+        assertEquals(1, service.getFlaggedAttempts(admin, null, null, null).size());
+
+        CourseInstructor collabLink = new CourseInstructor(course, collaboratorInstructor, CourseInstructorRole.CO_INSTRUCTOR);
+        when(courseRepository.findByInstructorId(11)).thenReturn(List.of());
+        when(courseInstructorRepository.findByInstructorId(11)).thenReturn(List.of(collabLink));
+        assertEquals(1, service.getFlaggedAttempts(collaboratorInstructor, null, null, null).size());
+    }
 }
