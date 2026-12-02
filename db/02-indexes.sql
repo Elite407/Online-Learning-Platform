@@ -17,6 +17,9 @@ CREATE INDEX IF NOT EXISTS idx_integration_configs_type ON integration_configs(i
 -- ADM-031 / ADM-030: Indexes for notification templates and platform announcements
 CREATE INDEX IF NOT EXISTS idx_notification_templates_key ON notification_templates(template_key);
 CREATE INDEX IF NOT EXISTS idx_platform_announcements_segment ON platform_announcements(target_segment, status);
+-- ADM-035..038: Priority queue index for content moderation
+CREATE INDEX IF NOT EXISTS idx_content_reports_queue ON content_reports(status, severity_rank DESC, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_content_reports_target ON content_reports(target_type, target_id);
 
 -- courses: list all courses by a specific instructor
 CREATE INDEX idx_courses_instructor_id ON courses(instructor_id);
