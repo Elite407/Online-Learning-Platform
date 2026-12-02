@@ -14,6 +14,9 @@ CREATE INDEX IF NOT EXISTS idx_user_admin_permissions_user_id ON user_admin_perm
 -- ADM-032 / ADM-034 / ADM-048: Indexes for platform settings and integration lookups
 CREATE INDEX IF NOT EXISTS idx_platform_settings_category ON platform_settings(category);
 CREATE INDEX IF NOT EXISTS idx_integration_configs_type ON integration_configs(integration_type);
+-- ADM-031 / ADM-030: Indexes for notification templates and platform announcements
+CREATE INDEX IF NOT EXISTS idx_notification_templates_key ON notification_templates(template_key);
+CREATE INDEX IF NOT EXISTS idx_platform_announcements_segment ON platform_announcements(target_segment, status);
 
 -- courses: list all courses by a specific instructor
 CREATE INDEX idx_courses_instructor_id ON courses(instructor_id);
