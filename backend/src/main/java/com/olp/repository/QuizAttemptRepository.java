@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -51,4 +52,35 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Intege
     List<QuizAttempt> findPublishedAttemptsByCourseIdAndStudentId(
             @Param("courseId") Integer courseId,
             @Param("studentId") Integer studentId);
+
+    @Query("SELECT a FROM QuizAttempt a " +
+           "JOIN FETCH a.quiz q " +
+           "JOIN FETCH a.student s " +
+           "WHERE q.course.id = :courseId " +
+           "AND a.status = com.olp.entity.QuizAttemptStatus.SUBMITTED " +
+           "AND (:quizId IS NULL OR q.id = :quizId) " +
+           "AND (:publishedOnly = false OR a.isPublished = true OR q.resultsPublished = true) " +
+           "AND (CAST(:startDate AS timestamp) IS NULL OR a.submittedAt >= :startDate) " +
+           "AND (CAST(:endDate AS timestamp) IS NULL OR a.submittedAt <= :endDate) " +
+           "ORDER BY q.id ASC, s.name ASC, a.attemptNumber ASC")
+    List<QuizAttempt> findAttemptsForPerformanceExport(
+            @Param("courseId") Integer courseId,
+            @Param("quizId") Integer quizId,
+            @Param("publishedOnly") boolean publishedOnly,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
+
+    @Query("SELECT COUNT(a) FROM QuizAttempt a " +
+           "WHERE a.quiz.course.id = :courseId " +
+           "AND a.status = com.olp.entity.QuizAttemptStatus.SUBMITTED " +
+           "AND (:quizId IS NULL OR a.quiz.id = :quizId) " +
+           "AND (:publishedOnly = false OR a.isPublished = true OR a.quiz.resultsPublished = true) " +
+           "AND (CAST(:startDate AS timestamp) IS NULL OR a.submittedAt >= :startDate) " +
+           "AND (CAST(:endDate AS timestamp) IS NULL OR a.submittedAt <= :endDate)")
+    long countAttemptsForPerformanceExport(
+            @Param("courseId") Integer courseId,
+            @Param("quizId") Integer quizId,
+            @Param("publishedOnly") boolean publishedOnly,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
 }

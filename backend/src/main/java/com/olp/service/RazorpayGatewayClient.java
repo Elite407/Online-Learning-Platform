@@ -48,7 +48,7 @@ public class RazorpayGatewayClient implements PaymentGateway {
     }
     @Override public String linkBankAccount(com.olp.dto.BankPayoutRequest bank,String holderName){bank.validate();return "sim_bank_"+UUID.randomUUID();}
     @Override public String transferPayout(String token,BigDecimal amount,String currency,String idempotencyKey){
-        if(token==null || !token.startsWith("sim_bank_") || amount==null || amount.signum()<0 || !"INR".equals(currency))throw new IllegalArgumentException("Invalid simulated bank payout.");
+        if(token==null || (!token.startsWith("sim_bank_") && !token.startsWith("sim_upi_")) || amount==null || amount.signum()<0 || !"INR".equals(currency))throw new IllegalArgumentException("Invalid simulated bank payout.");
         return "IMPS-SIM-"+UUID.nameUUIDFromBytes(idempotencyKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
     @Override public java.util.List<java.util.Map<String,Object>> captureReports(){return journal==null?java.util.List.of():journal.list("gateway.capture");}

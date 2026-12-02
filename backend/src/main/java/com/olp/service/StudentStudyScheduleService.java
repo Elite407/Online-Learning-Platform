@@ -28,6 +28,7 @@ public class StudentStudyScheduleService {
     private final LectureProgressRepository lectureProgress;
     private final Clock clock;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public StudentStudyScheduleService(UserRepository users, EnrollmentRepository enrollments, StudentScheduleEnrollmentRepository studentEnrollments,
                                        CourseRepository courses, StudentStudySessionRepository sessions,
                                        AssignmentRepository assignments, ExamRepository exams,

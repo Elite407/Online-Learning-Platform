@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -125,6 +126,15 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer>
             @Param("courseIds") java.util.Collection<Integer> courseIds,
             @Param("startDate") java.time.LocalDateTime startDate,
             @Param("endDate") java.time.LocalDateTime endDate);
+
+    @Query("SELECT e FROM Enrollment e JOIN FETCH e.student s WHERE e.course.id = :courseId ORDER BY e.enrolledAt ASC")
+    List<Enrollment> findByCourseIdWithStudent(@Param("courseId") Integer courseId);
+
+    @Query("SELECT e FROM Enrollment e JOIN FETCH e.student s WHERE e.course.id = :courseId AND e.enrolledAt >= :startDate AND e.enrolledAt <= :endDate ORDER BY e.enrolledAt ASC")
+    List<Enrollment> findByCourseIdAndEnrolledAtBetweenWithStudent(
+            @Param("courseId") Integer courseId,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
 
     @Query("SELECT e.course.instructor.id, COUNT(e) FROM Enrollment e " +
            "WHERE e.course.instructor IS NOT NULL GROUP BY e.course.instructor.id")
