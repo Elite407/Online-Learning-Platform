@@ -1,10 +1,13 @@
 package com.olp.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
 import java.time.LocalDateTime;
 
 /**
- * Entity representing a course question or discussion thread started by a student (FR-S63, FR-S64).
+ * Entity representing a course question or discussion thread (FR-I40, FR-S63, FR-S64).
  */
 @Entity
 @Table(name = "course_discussions")
@@ -22,9 +25,12 @@ public class CourseDiscussion {
     @JoinColumn(name = "student_id", nullable = false)
     private User student;
 
+    @NotBlank(message = "Question title is required")
+    @Size(max = 255)
     @Column(name = "title", length = 255, nullable = false)
     private String title;
 
+    @NotBlank(message = "Question content is required")
     @Column(name = "content", columnDefinition = "TEXT", nullable = false)
     private String content;
 
@@ -38,6 +44,9 @@ public class CourseDiscussion {
     @Column(name = "is_answered", nullable = false)
     private Boolean isAnswered = false;
 
+    @Column(name = "is_pinned", nullable = false)
+    private Boolean isPinned = false;
+
     @Column(name = "upvotes", nullable = false)
     private Integer upvotes = 0;
 
@@ -49,6 +58,18 @@ public class CourseDiscussion {
 
     public CourseDiscussion() {}
 
+    public CourseDiscussion(Course course, Lecture lecture, User author, String title, String content) {
+        this.course = course;
+        this.lecture = lecture;
+        this.student = author;
+        this.title = title;
+        this.content = content;
+        this.category = "QUESTIONS";
+        this.isAnswered = false;
+        this.isPinned = false;
+        this.upvotes = 0;
+    }
+
     public CourseDiscussion(Course course, User student, String title, String content, String category, Lecture lecture) {
         this.course = course;
         this.student = student;
@@ -57,6 +78,7 @@ public class CourseDiscussion {
         this.category = category != null ? category : "GENERAL";
         this.lecture = lecture;
         this.isAnswered = false;
+        this.isPinned = false;
         this.upvotes = 0;
     }
 
@@ -74,6 +96,9 @@ public class CourseDiscussion {
         }
         if (this.isAnswered == null) {
             this.isAnswered = false;
+        }
+        if (this.isPinned == null) {
+            this.isPinned = false;
         }
         if (this.upvotes == null) {
             this.upvotes = 0;
@@ -107,6 +132,14 @@ public class CourseDiscussion {
 
     public void setStudent(User student) {
         this.student = student;
+    }
+
+    public User getAuthor() {
+        return student;
+    }
+
+    public void setAuthor(User author) {
+        this.student = author;
     }
 
     public String getTitle() {
@@ -147,6 +180,30 @@ public class CourseDiscussion {
 
     public void setIsAnswered(Boolean isAnswered) {
         this.isAnswered = isAnswered;
+    }
+
+    public boolean isAnswered() {
+        return Boolean.TRUE.equals(isAnswered);
+    }
+
+    public void setAnswered(boolean answered) {
+        this.isAnswered = answered;
+    }
+
+    public Boolean getIsPinned() {
+        return isPinned;
+    }
+
+    public void setIsPinned(Boolean isPinned) {
+        this.isPinned = isPinned;
+    }
+
+    public boolean isPinned() {
+        return Boolean.TRUE.equals(isPinned);
+    }
+
+    public void setPinned(boolean pinned) {
+        this.isPinned = pinned;
     }
 
     public Integer getUpvotes() {

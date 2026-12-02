@@ -1517,7 +1517,7 @@ CREATE TABLE IF NOT EXISTS student_study_sessions (
     CONSTRAINT ck_student_study_sessions_order CHECK (ends_at_utc > starts_at_utc)
 );
 
--- Adaptive AI Quiz Schema & Indexes 
+-- Adaptive AI Quiz Schema & Indexes
 
 CREATE TABLE IF NOT EXISTS subtopics (
     id         SERIAL PRIMARY KEY,
@@ -1616,6 +1616,22 @@ CREATE TABLE IF NOT EXISTS adaptive_served_questions (
     CONSTRAINT fk_adaptive_served_session  FOREIGN KEY (session_id)  REFERENCES adaptive_quiz_sessions(id) ON DELETE CASCADE,
     CONSTRAINT fk_adaptive_served_question FOREIGN KEY (question_id) REFERENCES questions(id)              ON DELETE CASCADE,
     CONSTRAINT uq_adaptive_served_session_question UNIQUE (session_id, question_id)
+);
+
+-- =========================
+-- Step 29 / FR-I40 & FR-S63/S64: Course Q&A Discussions Pinning and Instructor Replies
+-- =========================
+ALTER TABLE course_discussions ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS course_discussion_replies (
+    id                 SERIAL PRIMARY KEY,
+    discussion_id      INTEGER     NOT NULL REFERENCES course_discussions(id) ON DELETE CASCADE,
+    author_id          INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    author_role        VARCHAR(20) NOT NULL DEFAULT 'student',
+    content            TEXT        NOT NULL,
+    is_official_answer BOOLEAN     NOT NULL DEFAULT FALSE,
+    created_at         TIMESTAMP   NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMP   NOT NULL DEFAULT NOW()
 );
 
 -- =========================
