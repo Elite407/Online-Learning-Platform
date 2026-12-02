@@ -33,7 +33,7 @@ public class AdminRoleController {
         return ResponseEntity.ok(adminRoleService.listAvailablePermissions());
     }
 
-    @GetMapping
+    @GetMapping("/users")
     public ResponseEntity<List<AdminRoleResponse>> listAdminUsers() {
         return ResponseEntity.ok(adminRoleService.listAdminUsers());
     }
