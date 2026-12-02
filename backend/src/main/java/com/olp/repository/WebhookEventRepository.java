@@ -18,6 +18,9 @@ public interface WebhookEventRepository extends JpaRepository<WebhookEvent, Inte
     @org.springframework.data.jpa.repository.Query("select e from WebhookEvent e where e.eventType=:eventType order by e.id")
     java.util.List<WebhookEvent> findByEventType(@org.springframework.data.repository.query.Param("eventType") String eventType);
 
+    @Query("SELECT e FROM WebhookEvent e WHERE e.eventType IN :eventTypes ORDER BY e.processedAt DESC, e.id DESC")
+    java.util.List<WebhookEvent> findByEventTypeInOrderByProcessedAtDesc(@Param("eventTypes") java.util.Collection<String> eventTypes);
+
     String REFUND_QUEUE_FROM = """
             FROM webhook_events r
             LEFT JOIN webhook_events d ON d.event_id = concat('decision-', r.event_id)

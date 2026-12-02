@@ -6,6 +6,7 @@
 -- users: look up by email during login
 -- (The UNIQUE constraint on email already creates an implicit index,
 --  so we do NOT need a separate index on users.email)
+CREATE INDEX IF NOT EXISTS idx_users_phone_number ON users(phone_number);
 
 -- courses: list all courses by a specific instructor
 CREATE INDEX idx_courses_instructor_id ON courses(instructor_id);
@@ -346,3 +347,67 @@ CREATE INDEX IF NOT EXISTS idx_discussion_moderation_logs_course
     ON discussion_moderation_logs (course_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_discussion_moderation_logs_escalated
     ON discussion_moderation_logs (escalated_to_admin, created_at DESC);
+
+-- Step 58 / FR-I45: Course Completion and Engagement Metrics Indexes
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_lecture_completed
+    ON lecture_progress (lecture_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_student_completed
+    ON lecture_progress (student_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_lesson_completed
+    ON lesson_progress (lesson_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_student_completed
+    ON lesson_progress (student_id, completed_at);
+
+-- Step 42 / FR-I63: Enrolled Student Roster Indexes
+CREATE INDEX IF NOT EXISTS idx_enrollments_course_enrolled_at
+    ON enrollments (course_id, enrolled_at DESC);
+
+-- Step 59 / FR-I46: Commonly Missed Topics & Question Accuracy Analytics Indexes
+CREATE INDEX IF NOT EXISTS idx_quiz_attempt_answers_question_status
+    ON quiz_attempt_answers (question_id, evaluation_status);
+CREATE INDEX IF NOT EXISTS idx_exam_attempt_answers_question_marks
+    ON exam_attempt_answers (question_id, marks_awarded);
+CREATE INDEX IF NOT EXISTS idx_questions_course_topic
+    ON questions (course_id, topic);
+
+-- Step 60 / FR-I47: Performance Report Export Audit & Job Indexes
+CREATE INDEX IF NOT EXISTS idx_perf_export_logs_course_requested
+    ON performance_export_logs (course_id, requested_at DESC);
+CREATE INDEX IF NOT EXISTS idx_perf_export_logs_user_requested
+    ON performance_export_logs (requested_by, requested_at DESC);
+CREATE INDEX IF NOT EXISTS idx_perf_export_logs_status
+    ON performance_export_logs (status, requested_at DESC);
+
+-- Step 61 / FR-I48: Instructor Earnings Summary Ledger Index (FR-PG04 confirmed payments)
+CREATE INDEX IF NOT EXISTS idx_payments_course_status_created
+    ON payments (course_id, status, created_at DESC);
+
+-- Step 62 / FR-I49: Instructor Payout History, Webhook Status Sync & Dispute Hold Indexes
+CREATE INDEX IF NOT EXISTS idx_instructor_payouts_instructor_date
+    ON instructor_payouts (instructor_id, payout_date DESC);
+CREATE INDEX IF NOT EXISTS idx_instructor_payouts_instructor_status
+    ON instructor_payouts (instructor_id, status, payout_date DESC);
+CREATE INDEX IF NOT EXISTS idx_instructor_payouts_dispute_active
+    ON instructor_payouts (dispute_active) WHERE dispute_active = TRUE;
+CREATE INDEX IF NOT EXISTS idx_instructor_earnings_instructor_status
+    ON instructor_earnings (instructor_id, payout_status, created_at DESC);
+
+-- Step 63 / FR-I50: Instructor Payout Account Verification Indexes
+CREATE INDEX IF NOT EXISTS idx_instructor_payout_accounts_status
+    ON instructor_payout_accounts (verification_status, updated_at ASC);
+
+-- Step 64 / FR-I72: Immutable Instructor Payout & TDS Statements Indexes
+CREATE INDEX IF NOT EXISTS idx_payout_statements_instructor_period
+    ON instructor_payout_statements (instructor_id, period_start DESC, version_number DESC);
+CREATE INDEX IF NOT EXISTS idx_payout_statements_series_latest
+    ON instructor_payout_statements (statement_series_key, is_latest);
+
+-- Step 65 / FR-I51 & Step 66 / FR-I52: Gamification Rules, Challenges & Leaderboard Alias Indexes
+CREATE INDEX IF NOT EXISTS idx_learning_challenges_course_active
+    ON learning_challenges (course_id, is_active, start_date DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_student_leaderboard_pref_course
+    ON student_leaderboard_preferences (student_id, course_id) WHERE course_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_student_leaderboard_pref_global
+    ON student_leaderboard_preferences (student_id) WHERE course_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_student_leaderboard_pref_course_lookup
+    ON student_leaderboard_preferences (course_id, student_id);

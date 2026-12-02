@@ -2,6 +2,7 @@ package com.olp.service.storage;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -47,6 +48,7 @@ public class S3ObjectStorageService implements ObjectStorageService {
     private final LocalStorageService localFallback;
     private final HttpClient httpClient;
 
+    @Autowired
     public S3ObjectStorageService(
             @Value("${app.storage.s3.bucket-name:olp-storage}") String bucketName,
             @Value("${app.storage.s3.region:us-east-1}") String region,
