@@ -5,6 +5,7 @@ retrieves relevant course video transcript segments, and generates cited answers
 
 import io
 import re
+from embeddings_rag import semantic_search_chunks
 from typing import List, Dict, Optional
 from pypdf import PdfReader
 
@@ -34,18 +35,10 @@ def _tokenize(text: str) -> set:
 def search_relevant_chunks(question: str, pdf_text: str, chunks: List[Dict], top_k: int = 5) -> List[Dict]:
     if not chunks:
         return []
-    query_tokens = _tokenize(question) | _tokenize(pdf_text[:1000])
-    if not query_tokens:
+    combined_query = f"{question} {pdf_text[:800]}".strip()
+    if not combined_query:
         return chunks[:top_k]
-
-    scored = []
-    for idx, chunk in enumerate(chunks):
-        chunk_tokens = _tokenize(chunk.get("text", ""))
-        overlap = len(query_tokens.intersection(chunk_tokens))
-        scored.append((overlap, -idx, chunk))
-
-    scored.sort(reverse=True)
-    return [item[2] for item in scored[:top_k]]
+    return semantic_search_chunks(combined_query, chunks, top_k=top_k)
 
 
 def parse_raw_transcript_lines(raw_text: str, lecture_title: str = "Course Lecture") -> List[Dict]:

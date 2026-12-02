@@ -9,6 +9,8 @@ public class LeaderboardEntryDto {
     private Integer level;
     private Integer streakDays;
     private Integer badgeCount;
+    private boolean anonymousAlias;
+    private String displayAlias;
 
     public LeaderboardEntryDto() {}
 
@@ -77,5 +79,21 @@ public class LeaderboardEntryDto {
 
     public void setBadgeCount(Integer badgeCount) {
         this.badgeCount = badgeCount;
+    }
+
+    public boolean isAnonymousAlias() {
+        return anonymousAlias;
+    }
+
+    public void setAnonymousAlias(boolean anonymousAlias) {
+        this.anonymousAlias = anonymousAlias;
+    }
+
+    public String getDisplayAlias() {
+        return displayAlias;
+    }
+
+    public void setDisplayAlias(String displayAlias) {
+        this.displayAlias = displayAlias;
     }
 }

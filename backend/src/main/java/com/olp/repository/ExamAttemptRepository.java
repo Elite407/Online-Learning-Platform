@@ -4,15 +4,14 @@ import com.olp.entity.ExamAttempt;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Repository interface for managing student exam attempts (FR-I25, Step 38).
+ * Repository interface for managing student exam attempts (FR-I25, Step 38, FR-I47).
  */
-@Repository
 public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Integer> {
 
     @Query("SELECT ea FROM ExamAttempt ea WHERE ea.exam.id = :examId AND ea.student.id = :studentId ORDER BY ea.attemptNumber DESC")
@@ -55,5 +54,35 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Intege
            "ORDER BY ea.id DESC")
     List<ExamAttempt> findFlaggedByExamId(@Param("examId") Integer examId,
                                          @Param("status") com.olp.entity.ExamAttemptReviewStatus status);
-}
 
+    @Query("SELECT ea FROM ExamAttempt ea " +
+           "JOIN FETCH ea.exam ex " +
+           "JOIN FETCH ea.student st " +
+           "WHERE ex.course.id = :courseId " +
+           "AND UPPER(ea.status) IN ('SUBMITTED', 'AUTO_SUBMITTED', 'GRADED', 'EVALUATED') " +
+           "AND (:examId IS NULL OR ex.id = :examId) " +
+           "AND (:publishedOnly = false OR ea.isPublished = true OR ex.resultsPublished = true) " +
+           "AND (CAST(:startDate AS timestamp) IS NULL OR ea.submittedAt >= :startDate) " +
+           "AND (CAST(:endDate AS timestamp) IS NULL OR ea.submittedAt <= :endDate) " +
+           "ORDER BY ex.id ASC, st.name ASC, ea.attemptNumber ASC")
+    List<ExamAttempt> findAttemptsForPerformanceExport(
+            @Param("courseId") Integer courseId,
+            @Param("examId") Integer examId,
+            @Param("publishedOnly") boolean publishedOnly,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
+
+    @Query("SELECT COUNT(ea) FROM ExamAttempt ea " +
+           "WHERE ea.exam.course.id = :courseId " +
+           "AND UPPER(ea.status) IN ('SUBMITTED', 'AUTO_SUBMITTED', 'GRADED', 'EVALUATED') " +
+           "AND (:examId IS NULL OR ea.exam.id = :examId) " +
+           "AND (:publishedOnly = false OR ea.isPublished = true OR ea.exam.resultsPublished = true) " +
+           "AND (CAST(:startDate AS timestamp) IS NULL OR ea.submittedAt >= :startDate) " +
+           "AND (CAST(:endDate AS timestamp) IS NULL OR ea.submittedAt <= :endDate)")
+    long countAttemptsForPerformanceExport(
+            @Param("courseId") Integer courseId,
+            @Param("examId") Integer examId,
+            @Param("publishedOnly") boolean publishedOnly,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
+}

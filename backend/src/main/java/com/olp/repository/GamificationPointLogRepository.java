@@ -18,4 +18,8 @@ public interface GamificationPointLogRepository extends JpaRepository<Gamificati
     long countByStudentAndActivityAndRef(@Param("studentId") Integer studentId,
                                         @Param("activityType") String activityType,
                                         @Param("refId") Integer refId);
+
+    @Query("SELECT COUNT(l) FROM GamificationPointLog l WHERE l.student.id = :studentId AND UPPER(l.activityType) = UPPER(:activityType)")
+    long countByStudentAndActivityType(@Param("studentId") Integer studentId,
+                                       @Param("activityType") String activityType);
 }
