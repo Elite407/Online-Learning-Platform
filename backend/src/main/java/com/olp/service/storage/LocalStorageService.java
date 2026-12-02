@@ -2,6 +2,7 @@ package com.olp.service.storage;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -33,6 +34,7 @@ public class LocalStorageService implements ObjectStorageService {
     private final String publicBaseUrl;
     private final byte[] hmacKey;
 
+    @Autowired
     public LocalStorageService(
             @Value("${app.upload.dir:uploads}") String uploadDir,
             @Value("${app.public-api-url:http://localhost:8080}") String publicBaseUrl,
