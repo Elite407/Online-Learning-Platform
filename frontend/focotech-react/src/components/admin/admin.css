@@ -1,0 +1,123 @@
+/* Admin portal additions. Built on ../student/student.css (scoped under .sp) so admin matches the
+   student and instructor portals; only admin-specific patterns live here. */
+
+/* Review queues on the overview: tabbed folders with one big number */
+.sp-admin .adm-queues { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 22px 0 8px; }
+.sp-admin .adm-queue { text-align: left; cursor: pointer; font: inherit; color: var(--sp-ink); align-content: start; gap: 4px; padding: 16px; transition: transform .2s; }
+.sp-admin .adm-queue:hover { transform: translateY(-3px); }
+.sp-admin .adm-queue-n { font-size: 40px; line-height: 1; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.sp-admin .adm-queue > span { font-weight: 600; font-size: 14px; }
+
+/* Filter rows */
+.sp-admin .adm-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px dashed var(--sp-line); }
+.sp-admin .adm-filters-bare { border-bottom: 0; margin-bottom: 4px; }
+.sp-admin .adm-filters .sp-field { min-width: 150px; }
+.sp-admin .adm-grow { flex: 1 1 240px; }
+.sp-admin .adm-inline { position: relative; display: flex; gap: 6px; align-items: center; }
+.sp-admin .adm-inline .sp-input { flex: 1; min-width: 0; }
+.sp-admin .adm-inline-icon { position: absolute; right: 12px; color: var(--sp-muted); pointer-events: none; }
+.sp-admin .adm-clear { margin-left: auto; align-self: center; }
+
+/* Segmented status switch */
+.sp-admin .adm-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; background: var(--sp-sand); }
+.sp-admin .adm-seg button { border: 0; padding: 8px 14px; border-radius: 999px; background: transparent; color: var(--sp-ink-2); font: 600 13.5px/1 var(--sp-font); cursor: pointer; }
+.sp-admin .adm-seg button.is-on { background: var(--sp-ink); color: #fff; }
+.sp-admin .adm-seg button:not(.is-on):hover { background: rgba(0, 0, 0, .06); }
+
+/* People and actions */
+.sp-admin .adm-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sp-admin .adm-person > div { display: grid; min-width: 0; }
+.sp-admin .adm-person h3 { margin: 0; }
+.sp-admin .adm-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
+.sp-admin .adm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-admin .adm-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.sp-admin .sp-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--sp-line); }
+.sp-admin .sp-dot-blue { background: var(--sp-blue); } .sp-admin .sp-dot-yellow { background: var(--sp-yellow); } .sp-admin .sp-dot-green { background: var(--sp-green); } .sp-admin .sp-dot-sand { background: #c9b99c; }
+
+/* Cards (applications, integrations) */
+.sp-admin .adm-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 14px; }
+.sp-admin .adm-card { display: grid; gap: 12px; align-content: start; }
+.sp-admin .adm-card.is-off { opacity: .75; }
+.sp-admin .adm-card-foot { display: flex; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--sp-line); flex-wrap: wrap; }
+.sp-admin .adm-spacer { flex: 1; }
+.sp-admin .adm-facts { display: grid; gap: 6px; margin: 0; }
+.sp-admin .adm-facts > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; font-size: 14px; }
+.sp-admin .adm-facts dt { color: var(--sp-muted); }
+.sp-admin .adm-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Course folders */
+.sp-admin .adm-course-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.sp-admin .adm-course h3 { margin: 0; font-size: 17px; }
+.sp-admin .adm-clamp { margin: 0; color: var(--sp-ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sp-admin .adm-course .sp-folder-foot { flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed rgba(0, 0, 0, .1); }
+.sp-admin .adm-h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; }
+.sp-admin .adm-danger-zone { display: grid; gap: 8px; margin-top: 8px; padding: 14px; border-radius: 12px; border: 1px solid #f1c9c4; background: #fdf3f1; }
+
+/* Quotes, timelines, logs */
+.sp-admin .adm-quote { margin: 0; padding: 12px 14px; border-left: 4px solid var(--sp-yellow); border-radius: 0 10px 10px 0; background: var(--sp-sand); font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp-admin .adm-quote-sm { margin-top: 6px; padding: 8px 10px; font-size: 14px; }
+.sp-admin .adm-timeline { list-style: none; padding: 0; max-height: 420px; overflow-y: auto; }
+.sp-admin .adm-recon { display: grid; gap: 4px; margin: 14px 0; padding: 12px 16px; border-radius: 12px; border-left: 6px solid var(--sp-green); background: var(--sp-green-soft); }
+.sp-admin .adm-recon.is-bad { border-left-color: var(--sp-red); background: var(--sp-red-soft); }
+.sp-admin .adm-recon ul { margin: 0; padding-left: 18px; }
+.sp-admin .adm-log { list-style: none; margin: 0; padding: 0; display: grid; max-height: 360px; overflow-y: auto; }
+.sp-admin .adm-log li { display: grid; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--sp-line); }
+.sp-admin .adm-log li:last-child { border-bottom: 0; }
+.sp-admin .adm-refund-side { display: grid; justify-items: end; gap: 6px; text-align: right; }
+.sp-admin .adm-refund-side .sp-num { font-size: 18px; }
+
+/* Coupons: ticket cards */
+.sp-admin .adm-coupons { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 14px; }
+.sp-admin .adm-coupon { position: relative; display: grid; gap: 8px; padding: 18px; border-radius: 16px; background: var(--sp-yellow-soft); border: 2px dashed #e9c35a; }
+.sp-admin .adm-coupon.is-off { background: var(--sp-sand); border-color: #cdbfa6; }
+.sp-admin .adm-coupon-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sp-admin .adm-coupon code { font: 800 18px/1 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .06em; }
+.sp-admin .adm-coupon-off { font-size: 30px; line-height: 1; font-weight: 800; letter-spacing: -.03em; }
+.sp-admin .adm-coupon .sp-btn { justify-self: start; }
+.sp-admin .adm-meter { height: 8px; border-radius: 999px; background: rgba(0, 0, 0, .08); overflow: hidden; }
+.sp-admin .adm-meter i { display: block; height: 100%; background: var(--sp-ink); border-radius: inherit; }
+.sp-admin .adm-code { text-transform: uppercase; font: 800 18px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; }
+
+/* Switch rows */
+.sp-admin .adm-switch { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--sp-line); border-radius: 12px; background: #fff; cursor: pointer; }
+.sp-admin .adm-switch input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--sp-ink); flex: none; }
+.sp-admin .adm-switch > span { display: grid; gap: 2px; }
+
+/* Email template preview */
+.sp-admin .adm-email { border: 1px solid var(--sp-line); border-radius: 14px; overflow: hidden; background: #fff; }
+.sp-admin .adm-email-head { display: grid; gap: 2px; padding: 12px 16px; background: var(--sp-sand); }
+.sp-admin .adm-email-body { padding: 16px; font-size: 15px; }
+
+/* Audit log: grouped by day */
+.sp-admin .adm-day { margin-top: 18px; }
+.sp-admin .adm-day h3 { margin: 0 0 8px; font-size: 14px; color: var(--sp-muted); font-weight: 700; }
+.sp-admin .adm-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sp-admin .adm-event { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-radius: 12px; background: #fff; border: 1px solid var(--sp-line); border-left: 5px solid var(--sp-blue); }
+.sp-admin .adm-event[data-tone='green'] { border-left-color: var(--sp-green); }
+.sp-admin .adm-event[data-tone='red'] { border-left-color: var(--sp-red); }
+.sp-admin .adm-event time { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--sp-ink-2); }
+.sp-admin .adm-event-body { display: grid; gap: 4px; min-width: 0; }
+.sp-admin .adm-event-body p { margin: 0; }
+.sp-admin .adm-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.sp-admin .adm-state span:first-child { text-decoration: line-through; color: var(--sp-muted); }
+
+/* Generic details list and pager */
+.sp-admin .adm-details { display: grid; gap: 6px; margin: 0; font-size: 14px; }
+.sp-admin .adm-details > div { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--sp-line); }
+.sp-admin .adm-details dt { color: var(--sp-muted); }
+.sp-admin .adm-details dd { margin: 0; overflow-wrap: anywhere; }
+.sp-admin .adm-details .adm-details { padding-left: 0; }
+.sp-admin .adm-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+
+@media (max-width: 1100px) { .sp-admin .adm-queues { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .sp-admin .adm-queues { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .sp-admin .adm-queue-n { font-size: 30px; }
+  .sp-admin .adm-filters .sp-field { min-width: 0; flex: 1 1 100%; }
+  .sp-admin .adm-facts > div, .sp-admin .adm-details > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .sp-admin .adm-checks { grid-template-columns: minmax(0, 1fr); }
+  .sp-admin .adm-event { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .sp-admin .adm-refund { flex-wrap: wrap; }
+  .sp-admin .adm-refund-side { justify-items: start; text-align: left; }
+  .sp-admin .adm-clear { margin-left: 0; }
+}
