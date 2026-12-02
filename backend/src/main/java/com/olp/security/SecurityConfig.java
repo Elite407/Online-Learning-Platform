@@ -97,9 +97,8 @@ public class SecurityConfig {
                         // Everything else requires authentication
                         .anyRequest().authenticated())
 
-                // Register JWT ordering before placing the trace filter ahead of it.
-                .addFilterBefore(jwtAuthenticationFilter,
-                        UsernamePasswordAuthenticationFilter.class)
+                // Add correlation / trace ID filter first, then JWT filter BEFORE Spring's default username/password filter
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(traceIdFilter, JwtAuthenticationFilter.class);
 
         return http.build();
