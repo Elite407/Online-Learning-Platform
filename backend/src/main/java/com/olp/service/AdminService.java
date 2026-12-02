@@ -26,6 +26,7 @@ import com.olp.exception.DuplicateEmailException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import java.security.SecureRandom;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.olp.dto.AdminCourseResponse;
@@ -82,6 +83,8 @@ private CertificateRepository certificateRepository;
 private ReviewRepository reviewRepository;
 @Autowired(required = false)
 private com.olp.security.UserSecurityIdentityCache userCache;
+@Autowired(required = false)
+private TokenBlacklistService tokenBlacklistService;
 
     @Value("${app.public-api-url:${PUBLIC_API_URL:http://localhost:8080}}")
     private String publicApiUrl = "http://localhost:8080";
@@ -212,6 +215,7 @@ private com.olp.security.UserSecurityIdentityCache userCache;
       }
 
       User user = findUserById(userId);
+      requireNotDeleted(user, "update");
       String beforeState = String.format("name=%s, email=%s, role=%s",
               user.getName(), user.getEmail(), user.getRole());
 
@@ -236,13 +240,14 @@ private com.olp.security.UserSecurityIdentityCache userCache;
 
       if (request.getRole() != null) {
           String normalizedRole = request.getRole().trim().toLowerCase();
-          if ("admin".equals(normalizedRole)) {
+          // ADM-022 / ADM-027: Prevent admin or sub_admin promotion/modification outside AdminRoleService
+          if ("admin".equals(normalizedRole) || "sub_admin".equals(normalizedRole)) {
               throw new IllegalArgumentException("Cannot promote or assign admin role via this endpoint");
           }
           if (!"student".equals(normalizedRole) && !"instructor".equals(normalizedRole)) {
               throw new IllegalArgumentException("Role must be 'student' or 'instructor'");
           }
-          if ("admin".equalsIgnoreCase(user.getRole())) {
+          if ("admin".equalsIgnoreCase(user.getRole()) || "sub_admin".equalsIgnoreCase(user.getRole())) {
               throw new IllegalArgumentException("Admin role cannot be modified via this endpoint");
           }
           user.setRole(normalizedRole);
@@ -269,8 +274,13 @@ private com.olp.security.UserSecurityIdentityCache userCache;
    */
   public ApiResponse triggerPasswordReset(Integer userId) {
       User user = findUserById(userId);
+      requireNotDeleted(user, "trigger password reset for");
+      // ADM-023: Align with AuthService.forgotPassword by blocking suspended and rejected accounts
       if ("rejected".equalsIgnoreCase(user.getAccountStatus())) {
           throw new IllegalArgumentException("Cannot trigger password reset for a rejected account");
+      }
+      if ("suspended".equalsIgnoreCase(user.getAccountStatus())) {
+          throw new IllegalArgumentException("Cannot trigger password reset for a suspended account");
       }
       if (jwtUtil == null) {
           throw new IllegalStateException("JwtUtil is not configured");
@@ -334,12 +344,18 @@ private com.olp.security.UserSecurityIdentityCache userCache;
     @Transactional
     public AdminUserResponse approveInstructor(Integer userId) {
         User user = findUserById(userId);
+        requireNotDeleted(user, "approve");
 
         if (!"instructor".equalsIgnoreCase(user.getRole())) {
             throw new IllegalArgumentException("Only users with role 'instructor' can be approved as instructors");
         }
 
+        // ADM-006: Only pending or previously rejected instructors can be approved via this workflow
         String prevStatus = user.getAccountStatus();
+        if (!"pending".equalsIgnoreCase(prevStatus) && !"rejected".equalsIgnoreCase(prevStatus)) {
+            throw new IllegalArgumentException(
+                    "Cannot approve instructor with current status '" + prevStatus + "'. Expected 'pending' or 'rejected'.");
+        }
         user.setAccountStatus("active");
         user = userRepository.save(user);
         if (userCache != null) {
@@ -367,12 +383,18 @@ private com.olp.security.UserSecurityIdentityCache userCache;
     @Transactional
     public AdminUserResponse rejectInstructor(Integer userId) {
         User user = findUserById(userId);
+        requireNotDeleted(user, "reject");
 
         if (!"instructor".equalsIgnoreCase(user.getRole())) {
             throw new IllegalArgumentException("Only users with role 'instructor' can be rejected as instructors");
         }
 
+        // ADM-007: Only pending instructor applications can be rejected
         String prevStatus = user.getAccountStatus();
+        if (!"pending".equalsIgnoreCase(prevStatus)) {
+            throw new IllegalArgumentException(
+                    "Cannot reject instructor with current status '" + prevStatus + "'. Expected 'pending'.");
+        }
         user.setAccountStatus("rejected");
         user = userRepository.save(user);
         if (userCache != null) {
@@ -400,6 +422,7 @@ private com.olp.security.UserSecurityIdentityCache userCache;
     @Transactional
     public AdminUserResponse suspendUser(Integer userId) {
         User user = findUserById(userId);
+        requireNotDeleted(user, "suspend");
 
         if ("admin".equalsIgnoreCase(user.getRole())) {
             throw new IllegalArgumentException("Admin accounts cannot be suspended");
@@ -427,6 +450,7 @@ private com.olp.security.UserSecurityIdentityCache userCache;
     @Transactional
     public AdminUserResponse activateUser(Integer userId) {
         User user = findUserById(userId);
+        requireNotDeleted(user, "activate");
         String prevStatus = user.getAccountStatus();
         if (!"suspended".equalsIgnoreCase(prevStatus)) {
             if ("pending".equalsIgnoreCase(prevStatus) || "rejected".equalsIgnoreCase(prevStatus)) {
@@ -451,8 +475,8 @@ private com.olp.security.UserSecurityIdentityCache userCache;
     }
 
     /**
-     * Permanently delete a user account.
-     * FR-A02
+     * Soft-delete and anonymize a user account (ADM-033, FR-A02).
+     * Preserves referential integrity for enrollments, payments, and audit logs.
      */
     @Transactional
     public void deleteUser(Integer userId) {
@@ -461,17 +485,33 @@ private com.olp.security.UserSecurityIdentityCache userCache;
         if ("admin".equalsIgnoreCase(user.getRole())) {
             throw new IllegalArgumentException("Admin accounts cannot be deleted");
         }
+        requireNotDeleted(user, "delete");
 
-        String details = "Deleted user: " + user.getName() + " (" + user.getEmail() + ", role: " + user.getRole() + ")";
+        String originalName = user.getName();
+        String details = "Soft-deleted and anonymized user: " + originalName + " (" + user.getEmail() + ", role: " + user.getRole() + ")";
         String prevStatus = user.getAccountStatus();
-        userRepository.delete(user);
+
+        PasswordEncoder encoder = (passwordEncoder != null) ? passwordEncoder : new BCryptPasswordEncoder();
+        user.setName("Deleted User #" + userId);
+        user.setEmail("deleted_" + userId + "_" + UUID.randomUUID().toString().substring(0, 8) + "@deleted.local");
+        user.setPhoneNumber(null);
+        user.setPhoneVerified(false);
+        user.setPasswordHash(encoder.encode(UUID.randomUUID().toString()));
+        user.setAccountStatus("deleted");
+        user.setDeleted(true);
+        user.setDeletedAt(LocalDateTime.now());
+
+        userRepository.save(user);
+        if (tokenBlacklistService != null) {
+            tokenBlacklistService.revokeAllUserTokens(userId);
+        }
         if (userCache != null) {
             userCache.invalidate(userId);
         }
 
         if (adminAuditService != null) {
             adminAuditService.recordLog("USER_DELETED", "USER", String.valueOf(userId),
-                    user.getName(), details, prevStatus, "DELETED");
+                    originalName, details, prevStatus, "deleted");
         }
     }
 
@@ -1023,6 +1063,13 @@ private com.olp.security.UserSecurityIdentityCache userCache;
     private User findUserById(Integer userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
+    }
+
+    /** ADM-033: Prevent administrative mutations on already soft-deleted/anonymized accounts. */
+    private void requireNotDeleted(User user, String action) {
+        if (user.isDeleted() || "deleted".equalsIgnoreCase(user.getAccountStatus())) {
+            throw new IllegalArgumentException("Cannot " + action + " a deleted user account");
+        }
     }
     /**
  * Enforces allowed course status transitions for administrative actions:
