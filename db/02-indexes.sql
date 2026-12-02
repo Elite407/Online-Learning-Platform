@@ -5,6 +5,7 @@
 -- users: look up by email during login
 -- (The UNIQUE constraint on email already creates an implicit index,
 --  so we do NOT need a separate index on users.email)
+CREATE INDEX IF NOT EXISTS idx_users_phone_number ON users(phone_number);
 -- courses: list all courses by a specific instructor
 CREATE INDEX idx_courses_instructor_id ON courses(instructor_id);
 -- courses: filter catalog by status (WHERE status = 'published')
@@ -292,3 +293,13 @@ CREATE INDEX IF NOT EXISTS idx_course_discussions_course_answered
     ON course_discussions(course_id, is_answered);
 CREATE INDEX IF NOT EXISTS idx_course_discussion_replies_discussion
     ON course_discussion_replies(discussion_id, created_at ASC);
+
+-- Step 58 / FR-I45: Course Completion and Engagement Metrics Indexes
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_lecture_completed
+    ON lecture_progress (lecture_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lecture_progress_student_completed
+    ON lecture_progress (student_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_lesson_completed
+    ON lesson_progress (lesson_id, completed_at);
+CREATE INDEX IF NOT EXISTS idx_lesson_progress_student_completed
+    ON lesson_progress (student_id, completed_at);
