@@ -65,5 +65,10 @@ public interface QuestionRepository extends JpaRepository<Question, Integer> {
     List<Question> findByCourseIdAndTopicAndDifficulty(@Param("courseId") Integer courseId,
                                                       @Param("topic") String topic,
                                                       @Param("difficulty") String difficulty);
+
+    @Query("SELECT DISTINCT q FROM Question q LEFT JOIN FETCH q.subtopics qs LEFT JOIN FETCH qs.subtopic " +
+           "WHERE q.course.id = :courseId AND q.isLatest = true AND q.requiresManualGrading = false " +
+           "AND NOT EXISTS (SELECT qq FROM QuizQuestion qq WHERE qq.question.id = q.id AND qq.quiz.isExam = true)")
+    List<Question> findAdaptiveEligibleQuestionsByCourseId(@Param("courseId") Integer courseId);
 }
 

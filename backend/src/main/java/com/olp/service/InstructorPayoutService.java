@@ -25,6 +25,8 @@ public class InstructorPayoutService {
     @org.springframework.beans.factory.annotation.Autowired(required=false) private FinancialGovernanceService governance;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private PaymentGateway gateway;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private RoyaltyRefundService royalties;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private InstructorPayoutHistoryService payoutHistoryService;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private InstructorPayoutAccountService payoutAccountService;
     private final InstructorEarningRepository earningRepository;
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
     private boolean payable(InstructorEarning earning) {
@@ -161,6 +163,7 @@ public class InstructorPayoutService {
         earning.setPayoutStatus("halted");
         if (audit != null) audit.record("hold-"+java.util.UUID.randomUUID(), "payout.hold", java.util.Map.of("earningId",earningId,"actorId",admin.getId(),"reason",reason));
         earningRepository.save(earning);
+        if (payoutHistoryService != null) payoutHistoryService.applyAdminHoldState(earning, true, reason);
     }
 
     /**
@@ -186,6 +189,7 @@ public class InstructorPayoutService {
         earning.setPayoutStatus("unpaid");
         if (audit != null) audit.record("release-"+java.util.UUID.randomUUID(), "payout.release", java.util.Map.of("earningId",earningId,"actorId",admin.getId(),"reason",reason));
         earningRepository.save(earning);
+        if (payoutHistoryService != null) payoutHistoryService.applyAdminHoldState(earning, false, reason);
     }
 
     /**
@@ -219,7 +223,21 @@ public class InstructorPayoutService {
     private java.util.Map<String,Object> settleEligible(User instructor,List<InstructorEarning> unpaidEarnings,com.olp.dto.BankPayoutRequest bank){
         BigDecimal gross=unpaidEarnings.stream().map(InstructorEarning::getNetInstructorEarning).reduce(BigDecimal.ZERO,BigDecimal::add);
         if(gross.signum()<=0)throw new IllegalStateException("No eligible unpaid earnings to withdraw.");
-        java.util.Map<String,Object> profile=accounts==null?null:accounts.requireVerified(instructor);
+        java.util.Map<String,Object> profile = null;
+        if (payoutAccountService != null) {
+            var verifiedAccount = payoutAccountService.findAndEnforceVerifiedAccountForPayout(instructor);
+            if (verifiedAccount.isPresent()) {
+                var acc = verifiedAccount.get();
+                profile = new java.util.LinkedHashMap<>();
+                profile.put("providerAccountToken", acc.getGatewayAccountToken());
+                profile.put("account", acc.getMaskedAccount());
+                profile.put("bankName", acc.getBankName() != null ? acc.getBankName() : "UPI (" + (acc.getUpiProvider() != null ? acc.getUpiProvider() : "VPA") + ")");
+                profile.put("ifscCode", acc.getIfscCode() != null ? acc.getIfscCode() : "UPI");
+            }
+        }
+        if (profile == null) {
+            profile = accounts == null ? null : accounts.requireVerified(instructor);
+        }
         if(profile==null && bank==null)throw new IllegalArgumentException("Bank payout destination or saved verified account is required.");
         if(profile!=null && bank!=null && (!profile.get("account").equals("•••• "+bank.accountNumber().substring(bank.accountNumber().length()-4)) || !profile.get("ifscCode").equals(bank.ifscCode())))throw new IllegalArgumentException("Withdraw to your saved verified account; update it before changing destinations.");
         String masked=profile==null?"•••• "+bank.accountNumber().substring(bank.accountNumber().length()-4):profile.get("account").toString();
@@ -238,6 +256,7 @@ public class InstructorPayoutService {
         record.put("instructorId",instructor.getId());record.put("amount",net);record.put("grossRoyalty",gross);record.put("withholdingRate",rate);record.put("withholdingAmount",withheld);record.put("reference",reference);record.put("bankName",bankName);record.put("ifscCode",ifsc);record.put("account",masked);record.put("earningIds",unpaidEarnings.stream().map(InstructorEarning::getId).toList());record.put("status","paid");record.put("mode","simulation");
         record.put("refundDebtRecovered",debtRecovered);
         if(audit!=null)audit.record(reference,"payout.settled",record);
+        if(payoutHistoryService!=null)payoutHistoryService.recordSettledPayout(instructor,reference,net,gross,withheld,debtRecovered,bankName,ifsc,masked,unpaidEarnings.stream().map(InstructorEarning::getId).toList());
         if(royalties!=null)royalties.recovered(instructor.getId(),reference,debtRecovered);
         return java.util.Map.of("success",true,"amountWithdrawn",net,"grossRoyalty",gross,"withholdingAmount",withheld,"itemsSettled",unpaidEarnings.size(),"utrNumber",reference,"bankName",bankName+" (A/C "+masked+")","ifscCode",ifsc,"recipientName",instructor.getName(),"message","Bank payout simulated. No money was transferred.");
     }

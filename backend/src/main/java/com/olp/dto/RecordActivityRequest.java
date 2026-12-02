@@ -11,6 +11,8 @@ public class RecordActivityRequest {
 
     private String description;
 
+    private Integer courseId;
+
     public RecordActivityRequest() {}
 
     public RecordActivityRequest(String activityType, Integer referenceId, String description) {
@@ -41,5 +43,13 @@ public class RecordActivityRequest {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public Integer getCourseId() {
+        return courseId;
+    }
+
+    public void setCourseId(Integer courseId) {
+        this.courseId = courseId;
     }
 }

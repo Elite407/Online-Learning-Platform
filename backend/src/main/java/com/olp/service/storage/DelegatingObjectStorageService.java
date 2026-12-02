@@ -2,6 +2,7 @@ package com.olp.service.storage;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ public class DelegatingObjectStorageService implements ObjectStorageService {
     private final S3ObjectStorageService s3ObjectStorageService;
     private final StorageProperties storageProperties;
 
+    @Autowired
     public DelegatingObjectStorageService(
             LocalStorageService localStorageService,
             S3ObjectStorageService s3ObjectStorageService,
@@ -31,13 +33,6 @@ public class DelegatingObjectStorageService implements ObjectStorageService {
         this.localStorageService = localStorageService;
         this.s3ObjectStorageService = s3ObjectStorageService;
         this.storageProperties = storageProperties;
-    }
-
-    public DelegatingObjectStorageService(
-            StorageProperties storageProperties,
-            LocalStorageService localStorageService,
-            S3ObjectStorageService s3ObjectStorageService) {
-        this(localStorageService, s3ObjectStorageService, storageProperties);
     }
 
     public ObjectStorageService getActiveService() {

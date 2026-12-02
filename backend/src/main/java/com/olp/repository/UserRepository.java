@@ -31,11 +31,16 @@ public interface UserRepository extends JpaRepository<User, Integer> {
     // Find users by role and account status with pagination (e.g., pending instructors)
     Page<User> findByRoleAndAccountStatus(String role, String accountStatus, Pageable pageable);
 
+    @Query("SELECT u FROM User u WHERE LOWER(u.role) = LOWER(:role)")
+    java.util.List<User> findAllByRoleIgnoreCase(@Param("role") String role);
+
     // Find users by account status with pagination
     Page<User> findByAccountStatus(String accountStatus, Pageable pageable);
 
     // Filter users by role, status, and search string (matching name or email)
+    // ADM-033: Exclude soft-deleted users from default admin directory and role counts
     @Query("SELECT u FROM User u WHERE " +
+           "u.isDeleted = false AND " +
            "(CAST(:role AS string) IS NULL OR u.role = :role) AND " +
            "(CAST(:status AS string) IS NULL OR u.accountStatus = :status) AND " +
            "(CAST(:search AS string) IS NULL OR LOWER(u.name) LIKE CONCAT('%', LOWER(CAST(:search AS string)), '%') OR LOWER(u.email) LIKE CONCAT('%', LOWER(CAST(:search AS string)), '%'))")
@@ -44,6 +49,7 @@ public interface UserRepository extends JpaRepository<User, Integer> {
             @Param("status") String status,
             @Param("search") String search,
             Pageable pageable);
-    @Query("SELECT u.role, COUNT(u) FROM User u GROUP BY u.role")
+
+    @Query("SELECT u.role, COUNT(u) FROM User u WHERE u.isDeleted = false GROUP BY u.role")
     List<Object[]> countUsersByRole();
 }

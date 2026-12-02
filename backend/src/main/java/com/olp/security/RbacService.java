@@ -74,6 +74,43 @@ public class RbacService {
     }
 
     /**
+     * ADM-027 (FR-A04): Shorthand check for sub_admin role.
+     */
+    public boolean isSubAdmin() {
+        return hasRole("sub_admin");
+    }
+
+    /**
+     * ADM-027 (FR-A04): True for either full admin or sub_admin.
+     */
+    public boolean isAdminOrSubAdmin() {
+        return hasAnyRole("admin", "sub_admin");
+    }
+
+    /**
+     * ADM-027 (FR-A04): Check if caller is a full admin (all permissions)
+     * or a sub_admin holding the specified PERM_<PERMISSION> authority.
+     */
+    public boolean hasPermission(String permission) {
+        if (permission == null || permission.isBlank()) {
+            return false;
+        }
+        if (isAdmin()) {
+            return true;
+        }
+        if (!isSubAdmin()) {
+            return false;
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || auth.getAuthorities() == null) {
+            return false;
+        }
+        String targetAuthority = "PERM_" + permission.trim().toUpperCase();
+        return auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equalsIgnoreCase(targetAuthority));
+    }
+
+    /**
      * Check if a request has an authenticated non-anonymous user.
      */
     public boolean isAuthenticated() {

@@ -68,7 +68,7 @@ class CourseAssociationControllerTest {
 
         PreAuthorize adminPreAuth = AdminController.class.getAnnotation(PreAuthorize.class);
         assertNotNull(adminPreAuth);
-        assertEquals("hasRole('admin')", adminPreAuth.value());
+        assertEquals("hasAnyRole('admin', 'sub_admin')", adminPreAuth.value());
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.olp.entity.User;
 import com.olp.repository.CourseRepository;
 import com.olp.service.PaymentPolicyService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,7 +31,9 @@ public class PaymentPolicyController {
         this.courses = courses;
     }
 
+    /** ADM-046: Enforce admin / MANAGE_FINANCE RBAC on per-course pricing policy updates. */
     @PutMapping("/courses/{id}")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public Map<String, Object> course(@AuthenticationPrincipal User user,
                                       @PathVariable Integer id,
                                       @RequestBody CoursePaymentPolicyUpdateRequest request) {
@@ -72,7 +75,9 @@ public class PaymentPolicyController {
         return policies.current();
     }
 
+    /** ADM-046: Enforce admin / MANAGE_FINANCE RBAC on platform pricing/commission updates. */
     @PutMapping
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public Map<String, Object> update(@AuthenticationPrincipal User user,
                                       @RequestBody PaymentPolicyUpdateRequest request) {
         if (request == null) {

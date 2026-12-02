@@ -412,14 +412,68 @@ ReflectionTestUtils.setField(adminService, "reviewRepository", reviewRepository)
       assertThrows(IllegalArgumentException.class, () -> adminService.removeCourseInstructor(10, 2));
       verify(courseInstructorRepository, never()).delete(any());
   }
+    /** ADM-033: Soft-delete sets isDeleted/deleted status and anonymizes PII instead of hard deleting. */
     @Test
     void testDeleteUser_Success() {
         when(userRepository.findById(1)).thenReturn(Optional.of(sampleStudent));
-        doNothing().when(userRepository).delete(sampleStudent);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         adminService.deleteUser(1);
 
-        verify(userRepository, times(1)).delete(sampleStudent);
+        assertTrue(sampleStudent.isDeleted());
+        assertNotNull(sampleStudent.getDeletedAt());
+        assertEquals("deleted", sampleStudent.getAccountStatus());
+        assertEquals("Deleted User #1", sampleStudent.getName());
+        assertTrue(sampleStudent.getEmail().startsWith("deleted_1_"));
+        assertNull(sampleStudent.getPhoneNumber());
+        verify(userRepository, times(1)).save(sampleStudent);
+        verify(userRepository, never()).delete(any());
+    }
+
+    @Test
+    void testDeleteUser_AlreadyDeleted_ThrowsException() {
+        sampleStudent.setDeleted(true);
+        sampleStudent.setAccountStatus("deleted");
+        when(userRepository.findById(1)).thenReturn(Optional.of(sampleStudent));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> adminService.deleteUser(1));
+        assertTrue(ex.getMessage().contains("deleted user"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void testTriggerPasswordReset_SuspendedUser_ThrowsException() {
+        sampleStudent.setAccountStatus("suspended");
+        when(userRepository.findById(1)).thenReturn(Optional.of(sampleStudent));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> adminService.triggerPasswordReset(1));
+        assertTrue(ex.getMessage().contains("suspended"));
+    }
+
+    @Test
+    void testApproveInstructor_AlreadyActive_ThrowsException() {
+        User activeInstructor = new User("Active Prof", "active@inst.com", "hash", "instructor", "active");
+        activeInstructor.setId(22);
+        when(userRepository.findById(22)).thenReturn(Optional.of(activeInstructor));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> adminService.approveInstructor(22));
+        assertTrue(ex.getMessage().contains("Expected 'pending' or 'rejected'"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void testRejectInstructor_AlreadyActive_ThrowsException() {
+        User activeInstructor = new User("Active Prof", "active@inst.com", "hash", "instructor", "active");
+        activeInstructor.setId(22);
+        when(userRepository.findById(22)).thenReturn(Optional.of(activeInstructor));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> adminService.rejectInstructor(22));
+        assertTrue(ex.getMessage().contains("Expected 'pending'"));
+        verify(userRepository, never()).save(any());
     }
 
     @Test

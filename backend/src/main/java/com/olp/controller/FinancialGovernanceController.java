@@ -4,6 +4,7 @@ import com.olp.dto.PaymentSimulationDtos.FinancialGovernancePolicyRequest;
 import com.olp.entity.User;
 import com.olp.service.FinancialGovernanceService;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,13 +21,16 @@ public class FinancialGovernanceController {
         this.jdbc = jdbc;
     }
 
+    /** ADM-046: Enforce admin / MANAGE_FINANCE RBAC on governance policy & ledger endpoints. */
     @GetMapping("/policy")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public Map<String, Object> policy(@AuthenticationPrincipal User user) {
         service.admin(user);
         return service.policy();
     }
 
     @PutMapping("/policy")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public Map<String, Object> update(@AuthenticationPrincipal User user,
                                       @RequestBody FinancialGovernancePolicyRequest request) {
         if (request == null) {
@@ -38,6 +42,7 @@ public class FinancialGovernanceController {
     }
 
     @GetMapping("/ledger")
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_MANAGE_FINANCE')")
     public Map<String, Object> ledger(@AuthenticationPrincipal User user,
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = "50") int size) {

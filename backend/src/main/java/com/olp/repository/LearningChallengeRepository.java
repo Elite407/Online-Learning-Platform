@@ -17,4 +17,10 @@ public interface LearningChallengeRepository extends JpaRepository<LearningChall
 
     @Query("SELECT c FROM LearningChallenge c LEFT JOIN FETCH c.course WHERE c.isActive = true AND (c.course.id = :courseId OR c.course IS NULL) AND c.startDate <= :now AND c.endDate >= :now")
     List<LearningChallenge> findActiveChallengesByCourse(@Param("courseId") Integer courseId, @Param("now") LocalDateTime now);
+
+    @Query("SELECT c FROM LearningChallenge c LEFT JOIN FETCH c.course WHERE c.course.id = :courseId ORDER BY c.startDate DESC, c.id DESC")
+    List<LearningChallenge> findByCourseIdOrderByStartDateDesc(@Param("courseId") Integer courseId);
+
+    @Query("SELECT COUNT(c) FROM LearningChallenge c WHERE c.course.id = :courseId AND c.isActive = true")
+    long countActiveByCourseId(@Param("courseId") Integer courseId);
 }
