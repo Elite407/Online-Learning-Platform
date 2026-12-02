@@ -1,12 +1,13 @@
 package com.olp.entity;
 
 import jakarta.persistence.*;
+import org.springframework.data.domain.Persistable;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "question_stats")
-public class QuestionStats {
+public class QuestionStats implements Persistable<Integer> {
 
     @Id
     @Column(name = "question_id")
@@ -32,12 +33,21 @@ public class QuestionStats {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    @Transient
+    private boolean isNew = true;
+
     public QuestionStats() {}
 
     public QuestionStats(Question question, BigDecimal initialDifficulty) {
         this.question = question;
         if (question != null) this.questionId = question.getId();
         if (initialDifficulty != null) this.eloDifficulty = initialDifficulty;
+    }
+
+    @PostLoad
+    @PostPersist
+    protected void markNotNew() {
+        this.isNew = false;
     }
 
     @PrePersist
@@ -48,6 +58,12 @@ public class QuestionStats {
         if (this.timesServed == null) this.timesServed = 0;
         if (this.timesCorrect == null) this.timesCorrect = 0;
     }
+
+    @Override
+    public Integer getId() { return questionId; }
+
+    @Override
+    public boolean isNew() { return isNew || questionId == null; }
 
     public Integer getQuestionId() { return questionId; }
     public void setQuestionId(Integer questionId) { this.questionId = questionId; }

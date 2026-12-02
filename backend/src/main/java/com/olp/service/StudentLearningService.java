@@ -366,18 +366,19 @@ public class StudentLearningService {
     public List<LectureSearchResult> searchCourseLectures(Integer studentId, Integer courseId, String keyword) {
         verifyEnrollment(studentId, courseId);
 
-        String sql = "SELECT l.id AS lecture_id, l.title AS lecture_title, l.video_url, l.order_index, " +
+        String sql = "SELECT l.id AS lecture_id, l.title AS lecture_title, l.youtube_url, l.order_index, " +
                      "c.id AS course_id, c.title AS course_title " +
                      "FROM lectures l " +
                      "JOIN courses c ON l.course_id = c.id " +
                      "WHERE l.course_id = ? AND LOWER(l.title) LIKE LOWER(?) " +
                      "ORDER BY l.order_index ASC";
 
-        String searchPattern = "%" + keyword.trim() + "%";
+        String safeKeyword = keyword != null ? keyword.trim() : "";
+        String searchPattern = "%" + safeKeyword + "%";
         return jdbcTemplate.query(sql, (rs, rowNum) -> new LectureSearchResult(
                 rs.getLong("lecture_id"),
                 rs.getString("lecture_title"),
-                rs.getString("video_url"),
+                rs.getString("youtube_url"),
                 rs.getInt("order_index"),
                 rs.getLong("course_id"),
                 rs.getString("course_title")
