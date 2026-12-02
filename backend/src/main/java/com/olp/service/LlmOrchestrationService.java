@@ -16,6 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+
 import java.io.File;
 import java.nio.file.Files;
 import java.time.LocalDateTime;
@@ -356,5 +360,132 @@ public class LlmOrchestrationService {
             return text;
         }
         return text.substring(0, maxLength) + "...";
+    }
+
+    public RagAskResponse askWithPdfRag(
+            String question,
+            byte[] pdfBytes,
+            String pdfFilename,
+            String videoId,
+            String lectureTitle,
+            String courseTitle,
+            String transcriptText) {
+
+        String safeQuestion = question != null ? question.trim() : "";
+        String safeCourse = (courseTitle != null && !courseTitle.isBlank()) ? courseTitle.trim() : "Course Content";
+        String safeLecture = (lectureTitle != null && !lectureTitle.isBlank()) ? lectureTitle.trim() : safeCourse;
+        String safeFilename = (pdfFilename != null && !pdfFilename.isBlank()) ? pdfFilename : "document.pdf";
+
+        try {
+            String baseUrl = (aiServiceUrl != null && !aiServiceUrl.isBlank())
+                    ? aiServiceUrl.trim()
+                    : "http://localhost:8000/synthesize";
+            String ragUrl = baseUrl.contains("/synthesize")
+                    ? baseUrl.replace("/synthesize", "/assistant/ask-with-pdf")
+                    : baseUrl + "/assistant/ask-with-pdf";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+
+            MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+            body.add("question", safeQuestion);
+            body.add("courseTitle", safeCourse);
+            body.add("lectureTitle", safeLecture);
+            if (videoId != null && !videoId.isBlank()) {
+                body.add("videoId", videoId.trim());
+            }
+            if (transcriptText != null && !transcriptText.isBlank()) {
+                body.add("transcriptText", transcriptText.trim());
+            }
+            if (pdfBytes != null && pdfBytes.length > 0) {
+                ByteArrayResource fileResource = new ByteArrayResource(pdfBytes) {
+                    @Override
+                    public String getFilename() {
+                        return safeFilename;
+                    }
+                };
+                body.add("file", fileResource);
+            }
+
+            HttpEntity<MultiValueMap<String, Object>> entity = new HttpEntity<>(body, headers);
+            ResponseEntity<JsonNode> response = restTemplate.postForEntity(ragUrl, entity, JsonNode.class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                JsonNode resNode = response.getBody();
+                RagAskResponse rag = new RagAskResponse();
+                rag.setQuestion(safeQuestion);
+                rag.setAnswer(resNode.path("answer").asText(""));
+                rag.setContextTitle(safeLecture);
+                rag.setPdfCharactersExtracted(resNode.path("pdfCharactersExtracted").asInt(0));
+                rag.setMode(resNode.path("mode").asText("GEMINI_RAG"));
+
+                List<RagAskResponse.CitationDto> citations = new ArrayList<>();
+                for (JsonNode c : resNode.path("citations")) {
+                    citations.add(new RagAskResponse.CitationDto(
+                            c.path("lectureTitle").asText(safeLecture),
+                            c.path("timestamp").asText("00:00"),
+                            c.path("startSeconds").asInt(0),
+                            c.path("excerpt").asText("")
+                    ));
+                }
+                rag.setCitations(citations);
+                return rag;
+            }
+        } catch (Exception e) {
+            log.debug("Python RAG endpoint unreachable ({}). Using fallback reply.", e.getMessage());
+        }
+
+        RagAskResponse fallback = new RagAskResponse();
+        fallback.setQuestion(safeQuestion);
+        fallback.setContextTitle(safeLecture);
+        fallback.setAnswer(buildDynamicAssistantReply(safeQuestion, safeCourse, safeLecture,
+                transcriptText != null ? transcriptText : ""));
+        fallback.setMode("DETERMINISTIC_FALLBACK");
+        return fallback;
+    }
+
+    public List<Map<String, Object>> suggestSubtopicTags(String questionText, List<String> availableSubtopics) {
+        try {
+            String baseUrl = (aiServiceUrl != null && !aiServiceUrl.isBlank()) ? aiServiceUrl.trim() : "http://localhost:8000/synthesize";
+            String url = baseUrl.contains("/synthesize") ? baseUrl.replace("/synthesize", "/adaptive/auto-tag") : baseUrl + "/adaptive/auto-tag";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("questionText", questionText != null ? questionText : "");
+            payload.put("availableSubtopics", availableSubtopics != null ? availableSubtopics : List.of());
+
+            ResponseEntity<JsonNode> response = restTemplate.postForEntity(url, new HttpEntity<>(payload, headers), JsonNode.class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                return objectMapper.convertValue(response.getBody().path("suggestions"), new TypeReference<List<Map<String, Object>>>() {});
+            }
+        } catch (Exception e) {
+            log.debug("Python /adaptive/auto-tag unreachable ({}).", e.getMessage());
+        }
+        return List.of();
+    }
+
+    public String explainAdaptiveMistake(String questionText, String submittedAnswer, String correctAnswer, String videoId, String lectureTitle) {
+        try {
+            String baseUrl = (aiServiceUrl != null && !aiServiceUrl.isBlank()) ? aiServiceUrl.trim() : "http://localhost:8000/synthesize";
+            String url = baseUrl.contains("/synthesize") ? baseUrl.replace("/synthesize", "/adaptive/explain-mistake") : baseUrl + "/adaptive/explain-mistake";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("questionText", questionText != null ? questionText : "");
+            payload.put("submittedAnswer", submittedAnswer != null ? submittedAnswer : "");
+            payload.put("correctAnswer", correctAnswer != null ? correctAnswer : "");
+            if (videoId != null) payload.put("videoId", videoId);
+            if (lectureTitle != null) payload.put("lectureTitle", lectureTitle);
+
+            ResponseEntity<JsonNode> response = restTemplate.postForEntity(url, new HttpEntity<>(payload, headers), JsonNode.class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                String explanation = response.getBody().path("explanation").asText("");
+                if (!explanation.isBlank()) return explanation;
+            }
+        } catch (Exception e) {
+            log.debug("Python /adaptive/explain-mistake unreachable ({}).", e.getMessage());
+        }
+        return "Your submitted answer '" + submittedAnswer + "' did not match the expected answer '" + correctAnswer + "'.";
     }
 }

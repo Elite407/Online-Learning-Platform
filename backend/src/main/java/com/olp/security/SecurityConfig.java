@@ -98,10 +98,8 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
 
                 // Add correlation / trace ID filter first, then JWT filter BEFORE Spring's default username/password filter
-                .addFilterBefore(traceIdFilter,
-                        JwtAuthenticationFilter.class)
-                .addFilterBefore(jwtAuthenticationFilter,
-                        UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(traceIdFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

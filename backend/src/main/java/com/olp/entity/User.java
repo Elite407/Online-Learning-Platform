@@ -17,6 +17,15 @@ public class User {
     @Column(nullable = false, unique = true, length = 255)
     private String email;
 
+    @Column(name = "phone_number", unique = true, length = 20)
+    private String phoneNumber;
+
+    @Column(name = "phone_verified", nullable = false)
+    private boolean phoneVerified;
+
+    public boolean isPhoneVerified() { return phoneVerified; }
+    public void setPhoneVerified(boolean verified) { this.phoneVerified = verified; }
+
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
@@ -78,6 +87,15 @@ public class User {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public String getPhoneNumber() {
+        return phoneNumber;
+    }
+
+    public void setPhoneNumber(String phoneNumber) {
+        if (!java.util.Objects.equals(this.phoneNumber, phoneNumber)) phoneVerified = false;
+        this.phoneNumber = phoneNumber;
     }
 
     public String getPasswordHash() {

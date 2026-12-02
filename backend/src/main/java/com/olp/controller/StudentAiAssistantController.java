@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Controller for student AI learning assistant, automated summaries, explanations,
@@ -40,6 +42,20 @@ public class StudentAiAssistantController {
             Authentication authentication) {
         User user = resolveUser(authentication);
         return ResponseEntity.ok(aiLearningService.askAssistant(user, request));
+    }
+
+    @PostMapping(value = "/ask-with-pdf", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<RagAskResponse> askAssistantWithPdf(
+            @RequestParam Integer courseId,
+            @RequestParam String question,
+            @RequestParam(required = false) Integer lectureId,
+            @RequestParam(required = false) Integer lessonId,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            Authentication authentication) {
+        User user = resolveUser(authentication);
+        return ResponseEntity.ok(
+                aiLearningService.askAssistantWithPdf(user, courseId, question, lectureId, lessonId, file)
+        );
     }
 
     @PostMapping("/summarize")

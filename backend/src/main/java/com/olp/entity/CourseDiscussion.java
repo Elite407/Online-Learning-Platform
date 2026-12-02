@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 /**
- * Entity representing a course question or discussion thread started by a student (FR-S63, FR-S64).
+ * Entity representing a course question or discussion thread (FR-I40, FR-I42, FR-S63, FR-S64).
  */
 @Entity
 @Table(name = "course_discussions")
@@ -38,6 +38,37 @@ public class CourseDiscussion {
     @Column(name = "is_answered", nullable = false)
     private Boolean isAnswered = false;
 
+    @Column(name = "is_pinned", nullable = false)
+    private Boolean isPinned = false;
+
+    @Column(name = "is_hidden", nullable = false)
+    private Boolean isHidden = false;
+
+    @Column(name = "is_deleted", nullable = false)
+    private Boolean isDeleted = false;
+
+    @Column(name = "moderation_status", nullable = false, length = 30)
+    private String moderationStatus = "ACTIVE";
+
+    @Column(name = "moderation_reason", columnDefinition = "TEXT")
+    private String moderationReason;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "moderated_by")
+    private User moderatedBy;
+
+    @Column(name = "moderated_at")
+    private LocalDateTime moderatedAt;
+
+    @Column(name = "escalated_to_admin", nullable = false)
+    private Boolean escalatedToAdmin = false;
+
+    @Column(name = "escalation_reason", columnDefinition = "TEXT")
+    private String escalationReason;
+
+    @Column(name = "escalated_at")
+    private LocalDateTime escalatedAt;
+
     @Column(name = "upvotes", nullable = false)
     private Integer upvotes = 0;
 
@@ -47,7 +78,8 @@ public class CourseDiscussion {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    public CourseDiscussion() {}
+    public CourseDiscussion() {
+    }
 
     public CourseDiscussion(Course course, User student, String title, String content, String category, Lecture lecture) {
         this.course = course;
@@ -57,6 +89,11 @@ public class CourseDiscussion {
         this.category = category != null ? category : "GENERAL";
         this.lecture = lecture;
         this.isAnswered = false;
+        this.isPinned = false;
+        this.isHidden = false;
+        this.isDeleted = false;
+        this.moderationStatus = "ACTIVE";
+        this.escalatedToAdmin = false;
         this.upvotes = 0;
     }
 
@@ -69,11 +106,26 @@ public class CourseDiscussion {
         if (this.updatedAt == null) {
             this.updatedAt = now;
         }
-        if (this.category == null) {
+        if (this.category == null || this.category.isBlank()) {
             this.category = "GENERAL";
         }
         if (this.isAnswered == null) {
             this.isAnswered = false;
+        }
+        if (this.isPinned == null) {
+            this.isPinned = false;
+        }
+        if (this.isHidden == null) {
+            this.isHidden = false;
+        }
+        if (this.isDeleted == null) {
+            this.isDeleted = false;
+        }
+        if (this.moderationStatus == null || this.moderationStatus.isBlank()) {
+            this.moderationStatus = "ACTIVE";
+        }
+        if (this.escalatedToAdmin == null) {
+            this.escalatedToAdmin = false;
         }
         if (this.upvotes == null) {
             this.upvotes = 0;
@@ -101,12 +153,28 @@ public class CourseDiscussion {
         this.course = course;
     }
 
+    public Lecture getLecture() {
+        return lecture;
+    }
+
+    public void setLecture(Lecture lecture) {
+        this.lecture = lecture;
+    }
+
     public User getStudent() {
         return student;
     }
 
     public void setStudent(User student) {
         this.student = student;
+    }
+
+    public User getAuthor() {
+        return student;
+    }
+
+    public void setAuthor(User author) {
+        this.student = author;
     }
 
     public String getTitle() {
@@ -125,6 +193,14 @@ public class CourseDiscussion {
         this.content = content;
     }
 
+    public String getBody() {
+        return content;
+    }
+
+    public void setBody(String body) {
+        this.content = body;
+    }
+
     public String getCategory() {
         return category;
     }
@@ -133,20 +209,108 @@ public class CourseDiscussion {
         this.category = category;
     }
 
-    public Lecture getLecture() {
-        return lecture;
-    }
-
-    public void setLecture(Lecture lecture) {
-        this.lecture = lecture;
-    }
-
     public Boolean getIsAnswered() {
         return isAnswered;
     }
 
     public void setIsAnswered(Boolean isAnswered) {
         this.isAnswered = isAnswered;
+    }
+
+    public boolean isAnswered() {
+        return Boolean.TRUE.equals(isAnswered);
+    }
+
+    public void setAnswered(boolean answered) {
+        this.isAnswered = answered;
+    }
+
+    public Boolean getIsPinned() {
+        return isPinned;
+    }
+
+    public void setIsPinned(Boolean isPinned) {
+        this.isPinned = isPinned;
+    }
+
+    public boolean isPinned() {
+        return Boolean.TRUE.equals(isPinned);
+    }
+
+    public void setPinned(boolean pinned) {
+        this.isPinned = pinned;
+    }
+
+    public boolean isHidden() {
+        return Boolean.TRUE.equals(isHidden);
+    }
+
+    public void setHidden(boolean hidden) {
+        this.isHidden = hidden;
+    }
+
+    public boolean isDeleted() {
+        return Boolean.TRUE.equals(isDeleted);
+    }
+
+    public void setDeleted(boolean deleted) {
+        this.isDeleted = deleted;
+    }
+
+    public String getModerationStatus() {
+        return moderationStatus;
+    }
+
+    public void setModerationStatus(String moderationStatus) {
+        this.moderationStatus = moderationStatus;
+    }
+
+    public String getModerationReason() {
+        return moderationReason;
+    }
+
+    public void setModerationReason(String moderationReason) {
+        this.moderationReason = moderationReason;
+    }
+
+    public User getModeratedBy() {
+        return moderatedBy;
+    }
+
+    public void setModeratedBy(User moderatedBy) {
+        this.moderatedBy = moderatedBy;
+    }
+
+    public LocalDateTime getModeratedAt() {
+        return moderatedAt;
+    }
+
+    public void setModeratedAt(LocalDateTime moderatedAt) {
+        this.moderatedAt = moderatedAt;
+    }
+
+    public boolean isEscalatedToAdmin() {
+        return Boolean.TRUE.equals(escalatedToAdmin);
+    }
+
+    public void setEscalatedToAdmin(boolean escalatedToAdmin) {
+        this.escalatedToAdmin = escalatedToAdmin;
+    }
+
+    public String getEscalationReason() {
+        return escalationReason;
+    }
+
+    public void setEscalationReason(String escalationReason) {
+        this.escalationReason = escalationReason;
+    }
+
+    public LocalDateTime getEscalatedAt() {
+        return escalatedAt;
+    }
+
+    public void setEscalatedAt(LocalDateTime escalatedAt) {
+        this.escalatedAt = escalatedAt;
     }
 
     public Integer getUpvotes() {

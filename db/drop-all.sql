@@ -3,6 +3,13 @@
 -- Use ONLY in local development or test environments.
 -- ============================================================
 
+DROP TABLE IF EXISTS adaptive_served_questions CASCADE;
+DROP TABLE IF EXISTS adaptive_quiz_sessions CASCADE;
+DROP TABLE IF EXISTS subtopic_cooccurrence CASCADE;
+DROP TABLE IF EXISTS question_stats CASCADE;
+DROP TABLE IF EXISTS student_subtopic_mastery CASCADE;
+DROP TABLE IF EXISTS question_subtopics CASCADE;
+DROP TABLE IF EXISTS subtopics CASCADE;
 DROP TABLE IF EXISTS ai_lecture_syntheses CASCADE;
 DROP TABLE IF EXISTS lecture_notes_documents CASCADE;
 DROP TABLE IF EXISTS admin_audit_logs CASCADE;

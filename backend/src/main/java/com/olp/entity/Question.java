@@ -3,6 +3,8 @@ package com.olp.entity;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List; 
 
 /**
  * Reusable Question entity designed to support FR-I19, FR-I21 (question types),
@@ -79,6 +81,9 @@ public class Question {
 
     @Column(name = "is_latest", nullable = false)
     private Boolean isLatest = Boolean.TRUE;
+    
+    @OneToMany(mappedBy = "question", fetch = FetchType.LAZY)
+    private List<QuestionSubtopic> subtopics = new ArrayList<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -410,6 +415,14 @@ public class Question {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public List<QuestionSubtopic> getSubtopics() {
+        return subtopics;
+    }
+
+    public void setSubtopics(List<QuestionSubtopic> subtopics) {
+        this.subtopics = subtopics != null ? subtopics : new ArrayList<>();
     }
 }
 
