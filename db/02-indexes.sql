@@ -343,10 +343,19 @@ CREATE INDEX IF NOT EXISTS idx_lesson_progress_lesson_completed
     ON lesson_progress (lesson_id, completed_at);
 CREATE INDEX IF NOT EXISTS idx_lesson_progress_student_completed
     ON lesson_progress (student_id, completed_at);
-
 -- Step 42 / FR-I63: Enrolled Student Roster Indexes
 CREATE INDEX IF NOT EXISTS idx_enrollments_course_enrolled_at
     ON enrollments (course_id, enrolled_at DESC);
+
+-- Step 43 / FR-I43: Enrollment Statistics & Trends Indexes
+CREATE INDEX IF NOT EXISTS idx_enrollments_enrolled_at
+    ON enrollments (enrolled_at DESC);
+
+-- Step 57 / FR-I44: Student Performance & Assessment Analytics Indexes
+CREATE INDEX IF NOT EXISTS idx_quiz_attempts_perf_agg
+    ON quiz_attempts (quiz_id, is_published, obtained_marks);
+CREATE INDEX IF NOT EXISTS idx_exam_attempts_perf_agg
+    ON exam_attempts (exam_id, is_published, obtained_marks);
 
 -- Step 59 / FR-I46: Commonly Missed Topics & Question Accuracy Analytics Indexes
 CREATE INDEX IF NOT EXISTS idx_quiz_attempt_answers_question_status
