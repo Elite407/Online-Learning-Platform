@@ -419,4 +419,25 @@ public class AdminController {
           @RequestParam(defaultValue = "desc") String sortDir) {
       return ResponseEntity.ok(adminService.getInstructorPerformance(sortBy, sortDir));
   }
+
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_ROLE_MANAGEMENT')")
+    @GetMapping("/roles")
+    public ResponseEntity<List<AdminRoleAssignmentResponse>> getAdminRoleAssignments() {
+        return ResponseEntity.ok(adminService.getAdminRoleAssignments());
+    }
+
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_ROLE_MANAGEMENT')")
+    @PostMapping("/roles/assign")
+    public ResponseEntity<AdminRoleAssignmentResponse> assignAdminRole(
+            @Valid @RequestBody AdminRoleAssignRequest request,
+            Authentication authentication) {
+        User actingAdmin = (authentication != null && authentication.getPrincipal() instanceof User u) ? u : null;
+        return ResponseEntity.ok(adminService.assignAdminRole(request, actingAdmin));
+    }
+
+    @PreAuthorize("hasRole('admin') or hasAuthority('PERM_ROLE_MANAGEMENT')")
+    @DeleteMapping("/roles/{userId:[0-9]+}")
+    public ResponseEntity<AdminRoleAssignmentResponse> revokeAdminRole(@PathVariable Integer userId) {
+        return ResponseEntity.ok(adminService.revokeAdminRole(userId));
+    }
 }
