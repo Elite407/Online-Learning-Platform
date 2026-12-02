@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
  */
 @RestController
 @RequestMapping("/api/admin/audit-logs")
-@PreAuthorize("hasRole('admin')")
+@PreAuthorize("hasRole('admin') or hasAuthority('PERM_AUDIT_VIEW')")
 public class AdminAuditController {
 
     private final AdminAuditService adminAuditService;

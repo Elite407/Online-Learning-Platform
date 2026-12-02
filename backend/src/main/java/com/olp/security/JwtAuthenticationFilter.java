@@ -5,6 +5,10 @@ import com.olp.dto.ErrorResponse;
 import com.olp.entity.User;
 import com.olp.exception.AccountStatusException;
 import com.olp.repository.UserRepository;
+import com.olp.entity.AdminRoleAssignment;
+import com.olp.repository.AdminRoleAssignmentRepository;
+import java.util.ArrayList;
+import java.util.Arrays;
 import com.olp.service.TokenBlacklistService;
 
 import jakarta.servlet.FilterChain;
@@ -30,6 +34,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
     private final TokenBlacklistService tokenBlacklistService;
+    @Autowired(required = false)
+    private AdminRoleAssignmentRepository adminRoleAssignmentRepository;
     private final UserSecurityIdentityCache userCache;
 
     /** ADM-027 (FR-A04): Optional repository to load granular PERM_* authorities for sub_admin accounts. */
@@ -151,21 +157,40 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         // 5. Set the authentication in Spring Security's context.
-        // ADM-027 (FR-A04): Attach granular PERM_* authorities for sub_admin users
-        java.util.List<SimpleGrantedAuthority> authorities = new java.util.ArrayList<>();
-        authorities.add(new SimpleGrantedAuthority("ROLE_" + user.getRole()));
-        if ("sub_admin".equalsIgnoreCase(user.getRole()) && userAdminPermissionRepository != null) {
+        // The "ROLE_" prefix is a Spring Security convention.
+        // ADM-027 (FR-A04): Attach granular PERM_* authorities for admin / sub_admin users
+        List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+        String effectiveRole = (user.getRole() != null && !user.getRole().isBlank()) ? user.getRole() : role;
+        authorities.add(new SimpleGrantedAuthority("ROLE_" + effectiveRole));
+
+        if ("sub_admin".equalsIgnoreCase(effectiveRole) && userAdminPermissionRepository != null) {
             userAdminPermissionRepository.findByUserId(user.getId())
                     .forEach(p -> authorities.add(new SimpleGrantedAuthority("PERM_" + p.getPermission())));
+        }
+
+        if (("admin".equalsIgnoreCase(effectiveRole) || "sub_admin".equalsIgnoreCase(effectiveRole))
+                && adminRoleAssignmentRepository != null) {
+            AdminRoleAssignment assignment = adminRoleAssignmentRepository.findByUserId(user.getId()).orElse(null);
+            if (assignment != null) {
+                if (!assignment.isActive()) {
+                    SecurityContextHolder.clearContext();
+                    writeForbidden(response, "Administrative privileges have been revoked");
+                    return;
+                }
+                if (assignment.getPermissions() != null && !assignment.getPermissions().isBlank()) {
+                    Arrays.stream(assignment.getPermissions().split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .forEach(p -> authorities.add(new SimpleGrantedAuthority("PERM_" + p)));
+                }
+            }
         }
 
         UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                 user,
                 null,
                 authorities);
-
         SecurityContextHolder.getContext().setAuthentication(authentication);
-
         // 6. Continue the filter chain
         filterChain.doFilter(request, response);
     }

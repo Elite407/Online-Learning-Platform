@@ -2,6 +2,15 @@ package com.olp.service;
 
 import com.olp.dto.AdminDashboardStatsResponse;
 import com.olp.dto.InstructorPerformanceResponse;
+import com.olp.dto.AdminRoleAssignRequest;
+import com.olp.dto.AdminRoleAssignmentResponse;
+import com.olp.entity.AdminPermission;
+import com.olp.entity.AdminRoleAssignment;
+import com.olp.repository.AdminRoleAssignmentRepository;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
 import com.olp.repository.CertificateRepository;
 import com.olp.repository.ReviewRepository;
 import java.util.ArrayList;
@@ -81,6 +90,8 @@ private CertificateRepository certificateRepository;
 
 @Autowired(required = false)
 private ReviewRepository reviewRepository;
+@Autowired(required = false)
+private AdminRoleAssignmentRepository adminRoleAssignmentRepository;
 @Autowired(required = false)
 private com.olp.security.UserSecurityIdentityCache userCache;
 @Autowired(required = false)
@@ -1057,6 +1068,149 @@ private TokenBlacklistService tokenBlacklistService;
       }
       results.sort(comparator);
       return results;
+  }
+  /**
+   * List all admin and sub-admin role assignments (FR-A04, ADM-027).
+   */
+  @Transactional(readOnly = true)
+  public List<AdminRoleAssignmentResponse> getAdminRoleAssignments() {
+      if (adminRoleAssignmentRepository == null) {
+          return List.of();
+      }
+      return adminRoleAssignmentRepository.findAllWithUser().stream()
+              .map(this::toAdminRoleAssignmentResponse)
+              .toList();
+  }
+
+  /**
+   * Assign or update an admin / sub-admin role with explicit permission sets (FR-A04, ADM-027).
+   */
+  @Transactional
+  public AdminRoleAssignmentResponse assignAdminRole(AdminRoleAssignRequest request, User actingAdmin) {
+      if (request == null || request.getUserId() == null) {
+          throw new IllegalArgumentException("User ID is required");
+      }
+      if (adminRoleAssignmentRepository == null) {
+          throw new IllegalStateException("AdminRoleAssignmentRepository is not configured");
+      }
+
+      User target = findUserById(request.getUserId());
+      if (!"active".equalsIgnoreCase(target.getAccountStatus())) {
+          throw new IllegalArgumentException("Only active users can be assigned admin or sub-admin roles");
+      }
+
+      String normalizedRole = request.getAdminRole() != null
+              ? request.getAdminRole().trim().toUpperCase()
+              : "";
+      if (!"SUB_ADMIN".equals(normalizedRole) && !"ADMIN".equals(normalizedRole) && !"SUPER_ADMIN".equals(normalizedRole)) {
+          throw new IllegalArgumentException("adminRole must be SUPER_ADMIN, ADMIN, or SUB_ADMIN");
+      }
+
+      Set<String> resolvedPermissions = new LinkedHashSet<>();
+      if ("SUPER_ADMIN".equals(normalizedRole) || "ADMIN".equals(normalizedRole)) {
+          for (AdminPermission p : AdminPermission.values()) {
+              resolvedPermissions.add(p.name());
+          }
+          target.setRole("admin");
+      } else {
+          if (request.getPermissions() == null || request.getPermissions().isEmpty()) {
+              throw new IllegalArgumentException("At least one permission must be specified for SUB_ADMIN");
+          }
+          for (String p : request.getPermissions()) {
+              resolvedPermissions.add(AdminPermission.fromString(p).name());
+          }
+          target.setRole("sub_admin");
+      }
+
+      target = userRepository.save(target);
+      if (userCache != null) {
+          userCache.invalidate(target.getId());
+      }
+
+      String permCsv = String.join(",", resolvedPermissions);
+        User savedTarget = target;
+      AdminRoleAssignment assignment = adminRoleAssignmentRepository.findByUserId(target.getId())
+              .orElseGet(() -> new AdminRoleAssignment(savedTarget, normalizedRole, permCsv, actingAdmin));
+      String beforeState = assignment.getId() != null
+              ? assignment.getAdminRole() + " [" + assignment.getPermissions() + "] active=" + assignment.isActive()
+              : "none";
+      assignment.setAdminRole(normalizedRole);
+      assignment.setPermissions(permCsv);
+      assignment.setActive(true);
+      if (actingAdmin != null) {
+          assignment.setAssignedBy(actingAdmin);
+      }
+      assignment = adminRoleAssignmentRepository.save(assignment);
+
+      if (adminAuditService != null) {
+          adminAuditService.recordLog(
+                  "ADMIN_ROLE_ASSIGNED",
+                  "USER",
+                  String.valueOf(target.getId()),
+                  target.getName(),
+                  "Assigned " + normalizedRole + " with permissions [" + permCsv + "]",
+                  beforeState,
+                  normalizedRole + " [" + permCsv + "]");
+      }
+
+      return toAdminRoleAssignmentResponse(assignment);
+  }
+
+  /**
+   * Revoke admin or sub-admin role immediately (FR-A04, ADM-027).
+   */
+  @Transactional
+  public AdminRoleAssignmentResponse revokeAdminRole(Integer userId) {
+      if (adminRoleAssignmentRepository == null) {
+          throw new IllegalStateException("AdminRoleAssignmentRepository is not configured");
+      }
+      User target = findUserById(userId);
+      AdminRoleAssignment assignment = adminRoleAssignmentRepository.findByUserId(userId)
+              .orElseThrow(() -> new ResourceNotFoundException("Admin role assignment not found for user id: " + userId));
+
+      String beforeState = assignment.getAdminRole() + " [" + assignment.getPermissions() + "]";
+      assignment.setActive(false);
+      assignment.setPermissions("");
+      assignment = adminRoleAssignmentRepository.save(assignment);
+
+      target.setRole("student");
+      userRepository.save(target);
+      if (userCache != null) {
+          userCache.invalidate(target.getId());
+      }
+
+      if (adminAuditService != null) {
+          adminAuditService.recordLog(
+                  "ADMIN_ROLE_REVOKED",
+                  "USER",
+                  String.valueOf(target.getId()),
+                  target.getName(),
+                  "Revoked administrative privileges for " + target.getEmail(),
+                  beforeState,
+                  "REVOKED (role=student)");
+      }
+
+      return toAdminRoleAssignmentResponse(assignment);
+  }
+
+  private AdminRoleAssignmentResponse toAdminRoleAssignmentResponse(AdminRoleAssignment a) {
+      Set<String> perms = (a.getPermissions() == null || a.getPermissions().isBlank())
+              ? Set.of()
+              : Arrays.stream(a.getPermissions().split(","))
+                      .map(String::trim)
+                      .filter(s -> !s.isEmpty())
+                      .collect(Collectors.toCollection(LinkedHashSet::new));
+      User u = a.getUser();
+      return new AdminRoleAssignmentResponse(
+              a.getId(),
+              u != null ? u.getId() : null,
+              u != null ? u.getName() : null,
+              u != null ? u.getEmail() : null,
+              u != null ? u.getRole() : null,
+              a.getAdminRole(),
+              perms,
+              a.isActive(),
+              a.getUpdatedAt());
   }
     // ===== Helper Methods =====
 
