@@ -1,10 +1,10 @@
 package com.olp.dto;
 
-import com.olp.entity.CourseDiscussion;
-
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.olp.entity.CourseDiscussion;
 
 public class DiscussionThreadResponse {
 
@@ -17,45 +17,65 @@ public class DiscussionThreadResponse {
     private String authorName;
     private String authorRole;
     private String title;
-    private String content;
+    private String body;
     private boolean answered;
     private boolean pinned;
-    private int replyCount;
+    private boolean hidden;
+    private boolean deleted;
+    private String moderationStatus;
+    private String moderationReason;
+    private Integer moderatedById;
+    private String moderatedByName;
+    private LocalDateTime moderatedAt;
+    private boolean escalatedToAdmin;
+    private String escalationReason;
+    private LocalDateTime escalatedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private int replyCount;
     private List<DiscussionReplyResponse> replies = new ArrayList<>();
 
     public DiscussionThreadResponse() {
     }
 
-    public static DiscussionThreadResponse fromEntity(
-            CourseDiscussion discussion,
-            List<DiscussionReplyResponse> replies) {
-        DiscussionThreadResponse response = new DiscussionThreadResponse();
-        response.setId(discussion.getId());
+    public static DiscussionThreadResponse fromEntity(CourseDiscussion discussion, List<DiscussionReplyResponse> replies) {
+        DiscussionThreadResponse res = new DiscussionThreadResponse();
+        res.setId(discussion.getId());
         if (discussion.getCourse() != null) {
-            response.setCourseId(discussion.getCourse().getId());
-            response.setCourseTitle(discussion.getCourse().getTitle());
+            res.setCourseId(discussion.getCourse().getId());
+            res.setCourseTitle(discussion.getCourse().getTitle());
         }
         if (discussion.getLecture() != null) {
-            response.setLectureId(discussion.getLecture().getId());
-            response.setLectureTitle(discussion.getLecture().getTitle());
+            res.setLectureId(discussion.getLecture().getId());
+            res.setLectureTitle(discussion.getLecture().getTitle());
         }
         if (discussion.getAuthor() != null) {
-            response.setAuthorId(discussion.getAuthor().getId());
-            response.setAuthorName(discussion.getAuthor().getName());
-            response.setAuthorRole(discussion.getAuthor().getRole());
+            res.setAuthorId(discussion.getAuthor().getId());
+            res.setAuthorName(discussion.getAuthor().getName());
+            res.setAuthorRole(discussion.getAuthor().getRole());
         }
-        response.setTitle(discussion.getTitle());
-        response.setContent(discussion.getContent());
-        response.setAnswered(discussion.isAnswered());
-        response.setPinned(discussion.isPinned());
-        response.setCreatedAt(discussion.getCreatedAt());
-        response.setUpdatedAt(discussion.getUpdatedAt());
+        res.setTitle(discussion.getTitle());
+        res.setBody(discussion.getBody());
+        res.setAnswered(discussion.isAnswered());
+        res.setPinned(discussion.isPinned());
+        res.setHidden(discussion.isHidden());
+        res.setDeleted(discussion.isDeleted());
+        res.setModerationStatus(discussion.getModerationStatus());
+        res.setModerationReason(discussion.getModerationReason());
+        if (discussion.getModeratedBy() != null) {
+            res.setModeratedById(discussion.getModeratedBy().getId());
+            res.setModeratedByName(discussion.getModeratedBy().getName());
+        }
+        res.setModeratedAt(discussion.getModeratedAt());
+        res.setEscalatedToAdmin(discussion.isEscalatedToAdmin());
+        res.setEscalationReason(discussion.getEscalationReason());
+        res.setEscalatedAt(discussion.getEscalatedAt());
+        res.setCreatedAt(discussion.getCreatedAt());
+        res.setUpdatedAt(discussion.getUpdatedAt());
         List<DiscussionReplyResponse> safeReplies = replies != null ? replies : new ArrayList<>();
-        response.setReplies(safeReplies);
-        response.setReplyCount(safeReplies.size());
-        return response;
+        res.setReplies(safeReplies);
+        res.setReplyCount(safeReplies.size());
+        return res;
     }
 
     public Integer getId() {
@@ -130,12 +150,12 @@ public class DiscussionThreadResponse {
         this.title = title;
     }
 
-    public String getContent() {
-        return content;
+    public String getBody() {
+        return body;
     }
 
-    public void setContent(String content) {
-        this.content = content;
+    public void setBody(String body) {
+        this.body = body;
     }
 
     public boolean isAnswered() {
@@ -154,12 +174,84 @@ public class DiscussionThreadResponse {
         this.pinned = pinned;
     }
 
-    public int getReplyCount() {
-        return replyCount;
+    public boolean isHidden() {
+        return hidden;
     }
 
-    public void setReplyCount(int replyCount) {
-        this.replyCount = replyCount;
+    public void setHidden(boolean hidden) {
+        this.hidden = hidden;
+    }
+
+    public boolean isDeleted() {
+        return deleted;
+    }
+
+    public void setDeleted(boolean deleted) {
+        this.deleted = deleted;
+    }
+
+    public String getModerationStatus() {
+        return moderationStatus;
+    }
+
+    public void setModerationStatus(String moderationStatus) {
+        this.moderationStatus = moderationStatus;
+    }
+
+    public String getModerationReason() {
+        return moderationReason;
+    }
+
+    public void setModerationReason(String moderationReason) {
+        this.moderationReason = moderationReason;
+    }
+
+    public Integer getModeratedById() {
+        return moderatedById;
+    }
+
+    public void setModeratedById(Integer moderatedById) {
+        this.moderatedById = moderatedById;
+    }
+
+    public String getModeratedByName() {
+        return moderatedByName;
+    }
+
+    public void setModeratedByName(String moderatedByName) {
+        this.moderatedByName = moderatedByName;
+    }
+
+    public LocalDateTime getModeratedAt() {
+        return moderatedAt;
+    }
+
+    public void setModeratedAt(LocalDateTime moderatedAt) {
+        this.moderatedAt = moderatedAt;
+    }
+
+    public boolean isEscalatedToAdmin() {
+        return escalatedToAdmin;
+    }
+
+    public void setEscalatedToAdmin(boolean escalatedToAdmin) {
+        this.escalatedToAdmin = escalatedToAdmin;
+    }
+
+    public String getEscalationReason() {
+        return escalationReason;
+    }
+
+    public void setEscalationReason(String escalationReason) {
+        this.escalationReason = escalationReason;
+    }
+
+    public LocalDateTime getEscalatedAt() {
+        return escalatedAt;
+    }
+
+    public void setEscalatedAt(LocalDateTime escalatedAt) {
+        this.escalatedAt = escalatedAt;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -178,6 +270,14 @@ public class DiscussionThreadResponse {
         this.updatedAt = updatedAt;
     }
 
+    public int getReplyCount() {
+        return replyCount;
+    }
+
+    public void setReplyCount(int replyCount) {
+        this.replyCount = replyCount;
+    }
+
     public List<DiscussionReplyResponse> getReplies() {
         return replies;
     }
@@ -186,4 +286,3 @@ public class DiscussionThreadResponse {
         this.replies = replies;
     }
 }
-

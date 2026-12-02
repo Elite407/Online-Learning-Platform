@@ -1,32 +1,31 @@
 package com.olp.controller;
 
-import com.olp.dto.DiscussionQuestionRequest;
-import com.olp.dto.DiscussionReplyRequest;
-import com.olp.dto.DiscussionThreadResponse;
-import com.olp.entity.User;
-import com.olp.service.CourseDiscussionService;
-import com.olp.service.NotificationService;
-import jakarta.validation.Valid;
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-import java.util.Map;
+import com.olp.dto.DiscussionModerationLogResponse;
+import com.olp.dto.DiscussionModerationRequest;
+import com.olp.dto.DiscussionQuestionRequest;
+import com.olp.dto.DiscussionReplyRequest;
+import com.olp.dto.DiscussionReplyResponse;
+import com.olp.dto.DiscussionThreadResponse;
+import com.olp.entity.User;
+import com.olp.service.CourseDiscussionService;
+import com.olp.service.NotificationService;
 
-/**
- * Step 29 / FR-I40 & FR-S63/S64: Course Q&A Discussions Controller.
- */
 @RestController
 @RequestMapping("/api")
 public class CourseDiscussionController {
@@ -41,157 +40,156 @@ public class CourseDiscussionController {
         this.notificationService = notificationService;
     }
 
-    /**
-     * GET /api/instructor/courses/{courseId}/discussions?unansweredOnly=false
-     * FR-I40: List student questions per course for the instructor, with optional unanswered filter.
-     */
+    // =========================================================================
+    // Step 29 / FR-I40: Instructor Q&A Forum & Discussion Endpoints
+    // =========================================================================
+
     @GetMapping("/instructor/courses/{courseId}/discussions")
     @PreAuthorize("hasRole('instructor') or hasRole('admin')")
     public ResponseEntity<List<DiscussionThreadResponse>> getInstructorCourseDiscussions(
             @PathVariable Integer courseId,
-            @RequestParam(name = "unansweredOnly", defaultValue = "false") boolean unansweredOnly,
+            @RequestParam(required = false, defaultValue = "false") Boolean unansweredOnly,
+            @RequestParam(required = false) Integer lectureId,
             Authentication authentication) {
         User currentUser = notificationService.resolveUser(authentication);
-        List<DiscussionThreadResponse> threads = discussionService.getInstructorCourseDiscussions(
-                currentUser.getId(),
+        List<DiscussionThreadResponse> threads = discussionService.getCourseDiscussionsForInstructor(
                 courseId,
-                unansweredOnly
+                unansweredOnly,
+                lectureId,
+                currentUser
         );
         return ResponseEntity.ok(threads);
     }
 
-    /**
-     * POST /api/instructor/courses/{courseId}/discussions/{discussionId}/replies
-     * FR-I40: Instructor replies to a student question and notifies the student.
-     */
-    @PostMapping("/instructor/courses/{courseId}/discussions/{discussionId}/replies")
+    @PostMapping("/instructor/discussions/{discussionId}/replies")
     @PreAuthorize("hasRole('instructor') or hasRole('admin')")
-    public ResponseEntity<DiscussionThreadResponse> replyAsInstructor(
-            @PathVariable Integer courseId,
+    public ResponseEntity<DiscussionReplyResponse> postInstructorReply(
             @PathVariable Integer discussionId,
-            @Valid @RequestBody DiscussionReplyRequest request,
+            @RequestBody DiscussionReplyRequest request,
             Authentication authentication) {
         User currentUser = notificationService.resolveUser(authentication);
-        DiscussionThreadResponse updated = discussionService.replyAsInstructor(
-                currentUser.getId(),
-                courseId,
-                discussionId,
-                request
-        );
-        return ResponseEntity.status(HttpStatus.CREATED).body(updated);
+        DiscussionReplyResponse reply = discussionService.addReply(discussionId, request, currentUser);
+        return ResponseEntity.status(HttpStatus.CREATED).body(reply);
     }
 
-    /**
-     * PATCH / PUT /api/instructor/courses/{courseId}/discussions/{discussionId}/answered
-     * FR-I40: Mark or toggle a student question as answered/unanswered.
-     */
-    @RequestMapping(
-            value = "/instructor/courses/{courseId}/discussions/{discussionId}/answered",
-            method = {RequestMethod.PATCH, RequestMethod.PUT, RequestMethod.POST})
+    @PutMapping("/instructor/discussions/{discussionId}/answered")
     @PreAuthorize("hasRole('instructor') or hasRole('admin')")
-    public ResponseEntity<DiscussionThreadResponse> toggleAnswered(
-            @PathVariable Integer courseId,
+    public ResponseEntity<DiscussionThreadResponse> toggleDiscussionAnswered(
             @PathVariable Integer discussionId,
             @RequestBody(required = false) Map<String, Boolean> body,
             Authentication authentication) {
         User currentUser = notificationService.resolveUser(authentication);
         Boolean answered = body != null ? body.get("answered") : null;
-        DiscussionThreadResponse updated = discussionService.setAnsweredStatus(
-                currentUser.getId(),
-                courseId,
-                discussionId,
-                answered
-        );
+        DiscussionThreadResponse updated = discussionService.toggleAnswered(discussionId, answered, currentUser);
         return ResponseEntity.ok(updated);
     }
 
-    /**
-     * PATCH / PUT /api/instructor/courses/{courseId}/discussions/{discussionId}/pin
-     * FR-I40: Pin or unpin a student question at the top of the course Q&A forum.
-     */
-    @RequestMapping(
-            value = "/instructor/courses/{courseId}/discussions/{discussionId}/pin",
-            method = {RequestMethod.PATCH, RequestMethod.PUT, RequestMethod.POST})
+    @PutMapping("/instructor/discussions/{discussionId}/pin")
     @PreAuthorize("hasRole('instructor') or hasRole('admin')")
-    public ResponseEntity<DiscussionThreadResponse> togglePinned(
-            @PathVariable Integer courseId,
+    public ResponseEntity<DiscussionThreadResponse> toggleDiscussionPinned(
             @PathVariable Integer discussionId,
             @RequestBody(required = false) Map<String, Boolean> body,
             Authentication authentication) {
         User currentUser = notificationService.resolveUser(authentication);
         Boolean pinned = body != null ? body.get("pinned") : null;
-        DiscussionThreadResponse updated = discussionService.setPinnedStatus(
-                currentUser.getId(),
-                courseId,
-                discussionId,
-                pinned
-        );
+        DiscussionThreadResponse updated = discussionService.togglePinned(discussionId, pinned, currentUser);
         return ResponseEntity.ok(updated);
     }
 
-    /**
-     * DELETE /api/instructor/courses/{courseId}/discussions/{discussionId}
-     * FR-I40: Delete a discussion thread.
-     */
-    @DeleteMapping("/instructor/courses/{courseId}/discussions/{discussionId}")
+    @PutMapping("/instructor/discussions/replies/{replyId}/official")
     @PreAuthorize("hasRole('instructor') or hasRole('admin')")
-    public ResponseEntity<Map<String, String>> deleteDiscussion(
-            @PathVariable Integer courseId,
-            @PathVariable Integer discussionId,
+    public ResponseEntity<DiscussionReplyResponse> toggleOfficialAnswer(
+            @PathVariable Integer replyId,
+            @RequestBody(required = false) Map<String, Boolean> body,
             Authentication authentication) {
         User currentUser = notificationService.resolveUser(authentication);
-        discussionService.deleteDiscussion(currentUser.getId(), courseId, discussionId);
-        return ResponseEntity.ok(Map.of("message", "Discussion deleted successfully"));
+        Boolean officialAnswer = body != null ? body.get("officialAnswer") : null;
+        DiscussionReplyResponse updated = discussionService.toggleOfficialAnswer(replyId, officialAnswer, currentUser);
+        return ResponseEntity.ok(updated);
     }
 
-    /**
-     * GET /api/courses/{courseId}/discussions?unansweredOnly=false&lectureId=...
-     * FR-S63/S64: View Q&A discussion threads for a course.
-     */
+    // =========================================================================
+    // Step 30 / FR-I42 & FR-A11: Instructor Discussion Moderation & Escalation
+    // =========================================================================
+
+    @PutMapping("/instructor/discussions/{discussionId}/moderate")
+    @PreAuthorize("hasRole('instructor') or hasRole('admin')")
+    public ResponseEntity<DiscussionThreadResponse> moderateDiscussion(
+            @PathVariable Integer discussionId,
+            @RequestBody DiscussionModerationRequest request,
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        DiscussionThreadResponse moderated = discussionService.moderateDiscussion(discussionId, request, currentUser);
+        return ResponseEntity.ok(moderated);
+    }
+
+    @PutMapping("/instructor/discussions/replies/{replyId}/moderate")
+    @PreAuthorize("hasRole('instructor') or hasRole('admin')")
+    public ResponseEntity<DiscussionReplyResponse> moderateReply(
+            @PathVariable Integer replyId,
+            @RequestBody DiscussionModerationRequest request,
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        DiscussionReplyResponse moderated = discussionService.moderateReply(replyId, request, currentUser);
+        return ResponseEntity.ok(moderated);
+    }
+
+    @GetMapping("/instructor/courses/{courseId}/discussions/moderation-logs")
+    @PreAuthorize("hasRole('instructor') or hasRole('admin')")
+    public ResponseEntity<List<DiscussionModerationLogResponse>> getCourseModerationLogs(
+            @PathVariable Integer courseId,
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        List<DiscussionModerationLogResponse> logs = discussionService.getCourseModerationLogs(courseId, currentUser);
+        return ResponseEntity.ok(logs);
+    }
+
+    @GetMapping("/admin/discussions/escalations")
+    @PreAuthorize("hasRole('admin')")
+    public ResponseEntity<List<DiscussionModerationLogResponse>> getAdminEscalatedLogs(
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        return ResponseEntity.ok(discussionService.getAdminEscalatedLogs(currentUser));
+    }
+
+    // =========================================================================
+    // Student / Shared Course Discussion Endpoints (FR-S63 / FR-S64)
+    // =========================================================================
+
     @GetMapping("/courses/{courseId}/discussions")
     public ResponseEntity<List<DiscussionThreadResponse>> getCourseDiscussions(
             @PathVariable Integer courseId,
-            @RequestParam(name = "unansweredOnly", defaultValue = "false") boolean unansweredOnly,
-            @RequestParam(name = "lectureId", required = false) Integer lectureId) {
-        return ResponseEntity.ok(discussionService.getCourseDiscussions(courseId, unansweredOnly, lectureId));
-    }
-
-    /**
-     * POST /api/courses/{courseId}/discussions
-     * FR-S63: Enrolled student (or instructor) posts a question in the course Q&A forum.
-     */
-    @PostMapping("/courses/{courseId}/discussions")
-    public ResponseEntity<DiscussionThreadResponse> createCourseQuestion(
-            @PathVariable Integer courseId,
-            @Valid @RequestBody DiscussionQuestionRequest request,
+            @RequestParam(required = false, defaultValue = "false") Boolean unansweredOnly,
             Authentication authentication) {
         User currentUser = notificationService.resolveUser(authentication);
-        DiscussionThreadResponse created = discussionService.createQuestion(
-                currentUser.getId(),
-                courseId,
-                request
-        );
+        return ResponseEntity.ok(discussionService.getCourseDiscussionsForViewer(courseId, unansweredOnly, currentUser));
+    }
+
+    @PostMapping("/courses/{courseId}/discussions")
+    public ResponseEntity<DiscussionThreadResponse> createCourseDiscussion(
+            @PathVariable Integer courseId,
+            @RequestBody DiscussionQuestionRequest request,
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        DiscussionThreadResponse created = discussionService.createQuestion(courseId, request, currentUser);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
-    /**
-     * POST /api/courses/{courseId}/discussions/{discussionId}/replies
-     * FR-S64: Enrolled student (or instructor) replies to a discussion thread.
-     */
-    @PostMapping("/courses/{courseId}/discussions/{discussionId}/replies")
-    public ResponseEntity<DiscussionThreadResponse> addReplyToDiscussion(
-            @PathVariable Integer courseId,
+    @GetMapping("/discussions/{discussionId}")
+    public ResponseEntity<DiscussionThreadResponse> getDiscussionThread(
             @PathVariable Integer discussionId,
-            @Valid @RequestBody DiscussionReplyRequest request,
             Authentication authentication) {
         User currentUser = notificationService.resolveUser(authentication);
-        DiscussionThreadResponse updated = discussionService.addReply(
-                currentUser.getId(),
-                courseId,
-                discussionId,
-                request
-        );
-        return ResponseEntity.status(HttpStatus.CREATED).body(updated);
+        return ResponseEntity.ok(discussionService.getDiscussionThread(discussionId, currentUser));
+    }
+
+    @PostMapping("/discussions/{discussionId}/replies")
+    public ResponseEntity<DiscussionReplyResponse> createDiscussionReply(
+            @PathVariable Integer discussionId,
+            @RequestBody DiscussionReplyRequest request,
+            Authentication authentication) {
+        User currentUser = notificationService.resolveUser(authentication);
+        DiscussionReplyResponse reply = discussionService.addReply(discussionId, request, currentUser);
+        return ResponseEntity.status(HttpStatus.CREATED).body(reply);
     }
 }
-

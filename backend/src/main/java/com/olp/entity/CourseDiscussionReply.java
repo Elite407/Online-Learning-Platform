@@ -1,5 +1,7 @@
 package com.olp.entity;
 
+import java.time.LocalDateTime;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -11,9 +13,6 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-import jakarta.validation.constraints.NotBlank;
-
-import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "course_discussion_replies")
@@ -31,15 +30,42 @@ public class CourseDiscussionReply {
     @JoinColumn(name = "author_id", nullable = false)
     private User author;
 
-    @Column(name = "author_role", nullable = false, length = 20)
-    private String authorRole = "student";
-
-    @NotBlank(message = "Reply content is required")
     @Column(nullable = false, columnDefinition = "TEXT")
-    private String content;
+    private String body;
+
+    @Column(name = "is_instructor_reply", nullable = false)
+    private boolean isInstructorReply = false;
 
     @Column(name = "is_official_answer", nullable = false)
-    private boolean officialAnswer = false;
+    private boolean isOfficialAnswer = false;
+
+    @Column(name = "is_hidden", nullable = false)
+    private boolean isHidden = false;
+
+    @Column(name = "is_deleted", nullable = false)
+    private boolean isDeleted = false;
+
+    @Column(name = "moderation_status", nullable = false, length = 30)
+    private String moderationStatus = "ACTIVE";
+
+    @Column(name = "moderation_reason", columnDefinition = "TEXT")
+    private String moderationReason;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "moderated_by")
+    private User moderatedBy;
+
+    @Column(name = "moderated_at")
+    private LocalDateTime moderatedAt;
+
+    @Column(name = "escalated_to_admin", nullable = false)
+    private boolean escalatedToAdmin = false;
+
+    @Column(name = "escalation_reason", columnDefinition = "TEXT")
+    private String escalationReason;
+
+    @Column(name = "escalated_at")
+    private LocalDateTime escalatedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -48,19 +74,6 @@ public class CourseDiscussionReply {
     private LocalDateTime updatedAt;
 
     public CourseDiscussionReply() {
-    }
-
-    public CourseDiscussionReply(
-            CourseDiscussion discussion,
-            User author,
-            String authorRole,
-            String content,
-            boolean officialAnswer) {
-        this.discussion = discussion;
-        this.author = author;
-        this.authorRole = (authorRole != null && !authorRole.isBlank()) ? authorRole.trim().toLowerCase() : "student";
-        this.content = content;
-        this.officialAnswer = officialAnswer;
     }
 
     @PrePersist
@@ -72,8 +85,8 @@ public class CourseDiscussionReply {
         if (this.updatedAt == null) {
             this.updatedAt = now;
         }
-        if (this.authorRole == null || this.authorRole.isBlank()) {
-            this.authorRole = "student";
+        if (this.moderationStatus == null || this.moderationStatus.isBlank()) {
+            this.moderationStatus = "ACTIVE";
         }
     }
 
@@ -106,28 +119,100 @@ public class CourseDiscussionReply {
         this.author = author;
     }
 
-    public String getAuthorRole() {
-        return authorRole;
+    public String getBody() {
+        return body;
     }
 
-    public void setAuthorRole(String authorRole) {
-        this.authorRole = authorRole;
+    public void setBody(String body) {
+        this.body = body;
     }
 
-    public String getContent() {
-        return content;
+    public boolean isInstructorReply() {
+        return isInstructorReply;
     }
 
-    public void setContent(String content) {
-        this.content = content;
+    public void setInstructorReply(boolean instructorReply) {
+        isInstructorReply = instructorReply;
     }
 
     public boolean isOfficialAnswer() {
-        return officialAnswer;
+        return isOfficialAnswer;
     }
 
     public void setOfficialAnswer(boolean officialAnswer) {
-        this.officialAnswer = officialAnswer;
+        isOfficialAnswer = officialAnswer;
+    }
+
+    public boolean isHidden() {
+        return isHidden;
+    }
+
+    public void setHidden(boolean hidden) {
+        isHidden = hidden;
+    }
+
+    public boolean isDeleted() {
+        return isDeleted;
+    }
+
+    public void setDeleted(boolean deleted) {
+        isDeleted = deleted;
+    }
+
+    public String getModerationStatus() {
+        return moderationStatus;
+    }
+
+    public void setModerationStatus(String moderationStatus) {
+        this.moderationStatus = moderationStatus;
+    }
+
+    public String getModerationReason() {
+        return moderationReason;
+    }
+
+    public void setModerationReason(String moderationReason) {
+        this.moderationReason = moderationReason;
+    }
+
+    public User getModeratedBy() {
+        return moderatedBy;
+    }
+
+    public void setModeratedBy(User moderatedBy) {
+        this.moderatedBy = moderatedBy;
+    }
+
+    public LocalDateTime getModeratedAt() {
+        return moderatedAt;
+    }
+
+    public void setModeratedAt(LocalDateTime moderatedAt) {
+        this.moderatedAt = moderatedAt;
+    }
+
+    public boolean isEscalatedToAdmin() {
+        return escalatedToAdmin;
+    }
+
+    public void setEscalatedToAdmin(boolean escalatedToAdmin) {
+        this.escalatedToAdmin = escalatedToAdmin;
+    }
+
+    public String getEscalationReason() {
+        return escalationReason;
+    }
+
+    public void setEscalationReason(String escalationReason) {
+        this.escalationReason = escalationReason;
+    }
+
+    public LocalDateTime getEscalatedAt() {
+        return escalatedAt;
+    }
+
+    public void setEscalatedAt(LocalDateTime escalatedAt) {
+        this.escalatedAt = escalatedAt;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -146,4 +231,3 @@ public class CourseDiscussionReply {
         this.updatedAt = updatedAt;
     }
 }
-

@@ -286,13 +286,19 @@ CREATE INDEX IF NOT EXISTS idx_adaptive_served_session_order ON adaptive_served_
 CREATE INDEX IF NOT EXISTS idx_two_factor_tokens_user_id ON two_factor_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_student_study_sessions_student_start ON student_study_sessions(student_id, starts_at_utc);
 
--- Step 29 / FR-I40: Course Q&A Discussions and Replies Indexes
+-- Step 29 / FR-I40 & Step 30 / FR-I42: Course Discussions, Replies & Moderation Indexes
 CREATE INDEX IF NOT EXISTS idx_course_discussions_course_pinned_created
-    ON course_discussions(course_id, is_pinned DESC, created_at DESC);
+    ON course_discussions (course_id, is_pinned DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_course_discussions_course_answered
-    ON course_discussions(course_id, is_answered);
+    ON course_discussions (course_id, is_answered, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_course_discussions_moderation
+    ON course_discussions (course_id, moderation_status, escalated_to_admin);
 CREATE INDEX IF NOT EXISTS idx_course_discussion_replies_discussion
-    ON course_discussion_replies(discussion_id, created_at ASC);
+    ON course_discussion_replies (discussion_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_discussion_moderation_logs_course
+    ON discussion_moderation_logs (course_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_discussion_moderation_logs_escalated
+    ON discussion_moderation_logs (escalated_to_admin, created_at DESC);
 
 -- Step 58 / FR-I45: Course Completion and Engagement Metrics Indexes
 CREATE INDEX IF NOT EXISTS idx_lecture_progress_lecture_completed

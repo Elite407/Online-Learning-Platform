@@ -22,20 +22,27 @@ public interface CourseDiscussionRepository extends JpaRepository<CourseDiscussi
     @Query("SELECT COUNT(d) FROM CourseDiscussion d WHERE d.student.id = :studentId")
     long countByStudentId(@Param("studentId") Integer studentId);
 
-    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.student JOIN FETCH d.course LEFT JOIN FETCH d.lecture " +
-           "WHERE d.course.id = :courseId ORDER BY d.isPinned DESC, d.createdAt DESC, d.id DESC")
-    List<CourseDiscussion> findByCourseIdOrdered(@Param("courseId") Integer courseId);
+    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.course JOIN FETCH d.student LEFT JOIN FETCH d.lecture LEFT JOIN FETCH d.moderatedBy WHERE d.id = :id")
+    Optional<CourseDiscussion> findByIdWithDetails(@Param("id") Integer id);
 
-    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.student JOIN FETCH d.course LEFT JOIN FETCH d.lecture " +
-           "WHERE d.course.id = :courseId AND d.isAnswered = false ORDER BY d.isPinned DESC, d.createdAt DESC, d.id DESC")
-    List<CourseDiscussion> findUnansweredByCourseIdOrdered(@Param("courseId") Integer courseId);
+    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.course JOIN FETCH d.student LEFT JOIN FETCH d.lecture LEFT JOIN FETCH d.moderatedBy WHERE d.course.id = :courseId ORDER BY d.isPinned DESC, d.createdAt DESC")
+    List<CourseDiscussion> findAllByCourseIdForInstructor(@Param("courseId") Integer courseId);
 
-    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.student JOIN FETCH d.course LEFT JOIN FETCH d.lecture " +
-           "WHERE d.id = :discussionId AND d.course.id = :courseId")
-    Optional<CourseDiscussion> findByIdAndCourseId(
-            @Param("discussionId") Integer discussionId,
-            @Param("courseId") Integer courseId);
+    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.course JOIN FETCH d.student LEFT JOIN FETCH d.lecture LEFT JOIN FETCH d.moderatedBy WHERE d.course.id = :courseId AND d.isAnswered = false ORDER BY d.isPinned DESC, d.createdAt DESC")
+    List<CourseDiscussion> findUnansweredByCourseIdForInstructor(@Param("courseId") Integer courseId);
 
-    @Query("SELECT COUNT(d) FROM CourseDiscussion d WHERE d.course.id = :courseId AND d.isAnswered = false")
-    long countUnansweredByCourseId(@Param("courseId") Integer courseId);
+    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.course JOIN FETCH d.student LEFT JOIN FETCH d.lecture LEFT JOIN FETCH d.moderatedBy WHERE d.course.id = :courseId AND d.lecture.id = :lectureId ORDER BY d.isPinned DESC, d.createdAt DESC")
+    List<CourseDiscussion> findByCourseIdAndLectureIdForInstructor(@Param("courseId") Integer courseId, @Param("lectureId") Integer lectureId);
+
+    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.course JOIN FETCH d.student LEFT JOIN FETCH d.lecture LEFT JOIN FETCH d.moderatedBy WHERE d.course.id = :courseId AND d.lecture.id = :lectureId AND d.isAnswered = false ORDER BY d.isPinned DESC, d.createdAt DESC")
+    List<CourseDiscussion> findUnansweredByCourseIdAndLectureIdForInstructor(@Param("courseId") Integer courseId, @Param("lectureId") Integer lectureId);
+
+    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.course JOIN FETCH d.student LEFT JOIN FETCH d.lecture WHERE d.course.id = :courseId AND d.isHidden = false AND d.isDeleted = false ORDER BY d.isPinned DESC, d.createdAt DESC")
+    List<CourseDiscussion> findVisibleByCourseId(@Param("courseId") Integer courseId);
+
+    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.course JOIN FETCH d.student LEFT JOIN FETCH d.lecture WHERE d.course.id = :courseId AND d.isAnswered = false AND d.isHidden = false AND d.isDeleted = false ORDER BY d.isPinned DESC, d.createdAt DESC")
+    List<CourseDiscussion> findVisibleUnansweredByCourseId(@Param("courseId") Integer courseId);
+
+    @Query("SELECT d FROM CourseDiscussion d JOIN FETCH d.course JOIN FETCH d.student LEFT JOIN FETCH d.lecture LEFT JOIN FETCH d.moderatedBy WHERE d.escalatedToAdmin = true ORDER BY d.escalatedAt DESC")
+    List<CourseDiscussion> findEscalatedDiscussions();
 }

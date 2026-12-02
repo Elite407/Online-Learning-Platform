@@ -25,9 +25,9 @@ public class InstructorPayoutService {
     @org.springframework.beans.factory.annotation.Autowired(required=false) private FinancialGovernanceService governance;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private PaymentGateway gateway;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private RoyaltyRefundService royalties;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private InstructorPayoutHistoryService payoutHistoryService;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private InstructorPayoutAccountService payoutAccountService;
     private final InstructorEarningRepository earningRepository;
-    private final InstructorPayoutHistoryService payoutHistoryService;
-    private final InstructorPayoutAccountService payoutAccountService;
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
     private boolean payable(InstructorEarning earning) {
         if (entityManager != null) {
@@ -44,12 +44,8 @@ public class InstructorPayoutService {
             && java.util.Set.of("unpaid", "processing", "failed", "delayed").contains(earning.getPayoutStatus());
     }
 
-    public InstructorPayoutService(InstructorEarningRepository earningRepository,
-                                   InstructorPayoutHistoryService payoutHistoryService,
-                                   InstructorPayoutAccountService payoutAccountService) {
+    public InstructorPayoutService(InstructorEarningRepository earningRepository) {
         this.earningRepository = earningRepository;
-        this.payoutHistoryService = payoutHistoryService;
-        this.payoutAccountService = payoutAccountService;
     }
 
     /**

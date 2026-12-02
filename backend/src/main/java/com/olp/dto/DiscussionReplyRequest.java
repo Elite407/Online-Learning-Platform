@@ -4,47 +4,53 @@ import jakarta.validation.constraints.NotBlank;
 
 public class DiscussionReplyRequest {
 
-    @NotBlank(message = "Reply content is required")
+    @NotBlank(message = "Content is required")
     private String content;
 
-    private Boolean markAsAnswered;
-
-    private Boolean officialAnswer;
+    private String body;
+    private boolean officialAnswer;
 
     public DiscussionReplyRequest() {
     }
 
     public DiscussionReplyRequest(String content) {
         this.content = content;
+        this.body = content;
     }
 
-    public DiscussionReplyRequest(String content, Boolean markAsAnswered, Boolean officialAnswer) {
-        this.content = content;
-        this.markAsAnswered = markAsAnswered;
+    public DiscussionReplyRequest(String body, boolean officialAnswer) {
+        this.body = body;
+        this.content = body;
         this.officialAnswer = officialAnswer;
     }
 
     public String getContent() {
-        return content;
+        return (content != null && !content.isBlank()) ? content : body;
     }
 
     public void setContent(String content) {
         this.content = content;
+        if (this.body == null) {
+            this.body = content;
+        }
     }
 
-    public Boolean getMarkAsAnswered() {
-        return markAsAnswered;
+    public String getBody() {
+        return (body != null && !body.isBlank()) ? body : content;
     }
 
-    public void setMarkAsAnswered(Boolean markAsAnswered) {
-        this.markAsAnswered = markAsAnswered;
+    public void setBody(String body) {
+        this.body = body;
+        if (this.content == null) {
+            this.content = body;
+        }
     }
 
-    public Boolean getOfficialAnswer() {
+    public boolean isOfficialAnswer() {
         return officialAnswer;
     }
 
-    public void setOfficialAnswer(Boolean officialAnswer) {
+    public void setOfficialAnswer(boolean officialAnswer) {
         this.officialAnswer = officialAnswer;
     }
 }
