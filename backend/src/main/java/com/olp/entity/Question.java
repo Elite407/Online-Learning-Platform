@@ -416,5 +416,13 @@ public class Question {
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
     }
+
+    public List<QuestionSubtopic> getSubtopics() {
+        return subtopics;
+    }
+
+    public void setSubtopics(List<QuestionSubtopic> subtopics) {
+        this.subtopics = subtopics != null ? subtopics : new ArrayList<>();
+    }
 }
 

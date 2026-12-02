@@ -442,4 +442,50 @@ public class LlmOrchestrationService {
         fallback.setMode("DETERMINISTIC_FALLBACK");
         return fallback;
     }
+
+    public List<Map<String, Object>> suggestSubtopicTags(String questionText, List<String> availableSubtopics) {
+        try {
+            String baseUrl = (aiServiceUrl != null && !aiServiceUrl.isBlank()) ? aiServiceUrl.trim() : "http://localhost:8000/synthesize";
+            String url = baseUrl.contains("/synthesize") ? baseUrl.replace("/synthesize", "/adaptive/auto-tag") : baseUrl + "/adaptive/auto-tag";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("questionText", questionText != null ? questionText : "");
+            payload.put("availableSubtopics", availableSubtopics != null ? availableSubtopics : List.of());
+
+            ResponseEntity<JsonNode> response = restTemplate.postForEntity(url, new HttpEntity<>(payload, headers), JsonNode.class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                return objectMapper.convertValue(response.getBody().path("suggestions"), new TypeReference<List<Map<String, Object>>>() {});
+            }
+        } catch (Exception e) {
+            log.debug("Python /adaptive/auto-tag unreachable ({}).", e.getMessage());
+        }
+        return List.of();
+    }
+
+    public String explainAdaptiveMistake(String questionText, String submittedAnswer, String correctAnswer, String videoId, String lectureTitle) {
+        try {
+            String baseUrl = (aiServiceUrl != null && !aiServiceUrl.isBlank()) ? aiServiceUrl.trim() : "http://localhost:8000/synthesize";
+            String url = baseUrl.contains("/synthesize") ? baseUrl.replace("/synthesize", "/adaptive/explain-mistake") : baseUrl + "/adaptive/explain-mistake";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("questionText", questionText != null ? questionText : "");
+            payload.put("submittedAnswer", submittedAnswer != null ? submittedAnswer : "");
+            payload.put("correctAnswer", correctAnswer != null ? correctAnswer : "");
+            if (videoId != null) payload.put("videoId", videoId);
+            if (lectureTitle != null) payload.put("lectureTitle", lectureTitle);
+
+            ResponseEntity<JsonNode> response = restTemplate.postForEntity(url, new HttpEntity<>(payload, headers), JsonNode.class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                String explanation = response.getBody().path("explanation").asText("");
+                if (!explanation.isBlank()) return explanation;
+            }
+        } catch (Exception e) {
+            log.debug("Python /adaptive/explain-mistake unreachable ({}).", e.getMessage());
+        }
+        return "Your submitted answer '" + submittedAnswer + "' did not match the expected answer '" + correctAnswer + "'.";
+    }
 }
