@@ -223,20 +223,29 @@ const BarsArt = () => <span className="lp-barsart" aria-hidden="true">{[38, 52, 
 
 function Verify() {
   const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('code') || ''); const [state, setState] = useState({ status: 'idle' });
-  const check = async (e) => {
-    e.preventDefault();
-    const c = code.trim().toUpperCase();
+  const runCheck = async (rawCode) => {
+    const c = (rawCode ?? '').trim().toUpperCase();
     if (!/^[A-Z0-9-]{6,40}$/.test(c)) { setState({ status: 'invalid' }); return; }
     setState({ status: 'loading' });
     try { const r = await api.get(`/certificates/verify/${encodeURIComponent(c)}`); setState({ status: r.data?.valid === false ? 'revoked' : 'valid', cert: r.data, code: c }); }
     catch (err) { setState({ status: err.response?.status === 404 ? 'notfound' : 'error' }); }
   };
+  const check = async (e) => {
+    e.preventDefault();
+    await runCheck(code);
+  };
   useEffect(() => {
-    if (window.location.pathname === '/certificates/verify') {
-      document.getElementById('lp-verify')?.scrollIntoView();
+    const initialCode = new URLSearchParams(window.location.search).get('code') || '';
+    if (window.location.pathname === '/certificates/verify' || initialCode) {
+      document.getElementById('lp-verify')?.scrollIntoView({ behavior: 'smooth' });
+      if (initialCode.trim()) {
+        runCheck(initialCode);
+      }
     }
   }, []);
   const cert = state.cert; const ok = state.status === 'valid';
+  const apiBase = (api.defaults.baseURL || '/api').replace(/\/+$/, '');
+  const pdfDownloadUrl = ok && state.code ? `${apiBase}/certificates/${encodeURIComponent(state.code)}/download` : null;
   const when = useMemo(() => (cert?.issuedAt || cert?.issueDate ? new Date(cert.issuedAt || cert.issueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : null), [cert]);
   const msg = {
     revoked: ['This certificate is no longer valid.', 'It was issued but has since been revoked.'],
@@ -264,6 +273,7 @@ function Verify() {
           </form>
           <div aria-live="polite" className="lp-cert-status">
             {ok && <p className="lp-sr">Valid certificate. {cert.studentName || cert.learnerName} completed {cert.courseTitle || cert.courseName}{when ? ` on ${when}` : ''}.</p>}
+            {pdfDownloadUrl && <p style={{ marginTop: 10 }}><a className="lp-btn lp-btn-ink" href={pdfDownloadUrl} target="_blank" rel="noreferrer" download={`certificate-${state.code}.pdf`}>Download PDF</a></p>}
             {msg && <p className="lp-cert-msg"><strong>{msg[0]}</strong> {msg[1]}</p>}
           </div>
         </div>

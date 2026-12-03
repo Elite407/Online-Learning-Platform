@@ -1,5 +1,6 @@
 {
   "rewrites": [
-    { "source": "/certificates/verify", "destination": "/index.html" }
+    { "source": "/certificates/verify", "destination": "/index.html" },
+    { "source": "/((?!api/|assets/|vite\\.svg).*)", "destination": "/index.html" }
   ]
 }
