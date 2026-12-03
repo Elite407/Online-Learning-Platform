@@ -34,7 +34,7 @@ public class ExamAttemptReviewController {
      * Get flagged or reviewed attempts across courses or filtered by course/exam/status.
      */
     @GetMapping("/flagged")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<List<FlaggedAttemptSummaryResponse>> getFlaggedAttempts(
             @RequestParam(required = false) Integer courseId,
             @RequestParam(required = false) Integer examId,
@@ -49,7 +49,7 @@ public class ExamAttemptReviewController {
      * Get detailed review information, audit history, and marks for a specific attempt.
      */
     @GetMapping("/{attemptId}/review")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<ExamAttemptReviewResponse> getAttemptReviewDetails(
             @PathVariable Integer attemptId,
             Authentication authentication) {
@@ -63,7 +63,7 @@ public class ExamAttemptReviewController {
      * Enforces DR-07: recommendations only; marks are never altered.
      */
     @PostMapping("/{attemptId}/review")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<ExamAttemptReviewResponse> reviewAttempt(
             @PathVariable Integer attemptId,
             @Valid @RequestBody ExamAttemptReviewRequest request,
@@ -77,7 +77,7 @@ public class ExamAttemptReviewController {
      * Get the append-only review history for a specific attempt.
      */
     @GetMapping("/{attemptId}/review/history")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<List<ExamAttemptReviewHistoryResponse>> getReviewHistory(
             @PathVariable Integer attemptId,
             Authentication authentication) {

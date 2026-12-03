@@ -32,7 +32,7 @@ public class ResultHistoryController {
      * Get result change history for a course, with optional filters by student and assessment.
      */
     @GetMapping("/instructor/courses/{courseId}/result-history")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<List<ResultVersionResponse>> getResultHistory(
             @PathVariable Integer courseId,
             @RequestParam(required = false) Integer studentId,
@@ -49,7 +49,7 @@ public class ResultHistoryController {
      * Record a new result version change (for overrides, corrections, and result publication adjustments).
      */
     @PostMapping("/instructor/courses/{courseId}/result-history")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<ResultVersionResponse> recordResultVersion(
             @PathVariable Integer courseId,
             @Valid @RequestBody CreateResultVersionRequest request,

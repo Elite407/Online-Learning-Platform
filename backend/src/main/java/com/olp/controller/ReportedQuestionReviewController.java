@@ -35,7 +35,7 @@ public class ReportedQuestionReviewController {
      * List reported questions with filters for course, assessment type, assessment ID, and status (FR-I36, Step 53).
      */
     @GetMapping
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<List<ReportedQuestionInboxResponse>> getReportedQuestions(
             @RequestParam(required = false) Integer courseId,
             @RequestParam(required = false) AssessmentType assessmentType,
@@ -52,7 +52,7 @@ public class ReportedQuestionReviewController {
      * Get report details for a specific reported question including all student reports (FR-I36, Step 53).
      */
     @GetMapping("/{reportedQuestionId}")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<ReportedQuestionDetailResponse> getReportDetails(
             @PathVariable Integer reportedQuestionId,
             Authentication authentication) {
@@ -65,7 +65,7 @@ public class ReportedQuestionReviewController {
      * Preview count of student attempts that would be affected before taking an action (FR-I36, Step 53).
      */
     @GetMapping("/{reportedQuestionId}/affected-attempts")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<AffectedAttemptsCountResponse> getAffectedAttemptsCount(
             @PathVariable Integer reportedQuestionId,
             Authentication authentication) {
@@ -78,7 +78,7 @@ public class ReportedQuestionReviewController {
      * Execute review action (CORRECT, INVALIDATE, DISMISS) with mandatory comment (FR-I36, Step 53).
      */
     @PostMapping("/{reportedQuestionId}/review")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin')")
     public ResponseEntity<ReportedQuestionDetailResponse> reviewReportedQuestion(
             @PathVariable Integer reportedQuestionId,
             @Valid @RequestBody ReportedQuestionReviewRequest request,

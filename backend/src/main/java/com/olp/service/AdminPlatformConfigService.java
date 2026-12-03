@@ -288,7 +288,7 @@ public class AdminPlatformConfigService {
         return getPrivacyCompliance();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public UserDataExportResponse exportUserData(User actor, Integer userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
