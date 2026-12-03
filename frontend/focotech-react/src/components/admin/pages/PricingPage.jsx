@@ -144,7 +144,7 @@ function CouponDialog({ onClose }) {
   return (
     <Modal title="New coupon" onClose={() => onClose(false)} labelledBy="cp-dlg"
       footer={<><button type="button" className="sp-btn sp-btn-ghost" onClick={() => onClose(false)}>Cancel</button><button type="button" className="sp-btn sp-btn-primary" onClick={save} disabled={busy}>{busy ? 'Creating…' : 'Create coupon'}</button></>}>
-      <div className="sp-field"><label htmlFor="cp-code">Code</label><input id="cp-code" className="sp-input adm-code" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} placeholder="DECEMBER20" /></div>
+      <div className="sp-field"><label htmlFor="cp-code">Code</label><input id="cp-code" className="sp-input adm-code" style={{ textTransform: 'uppercase' }} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="DECEMBER20" /></div>
       <div className="sp-row" role="radiogroup" aria-label="Discount type">{[['percent', 'Percentage off'], ['fixed', 'Fixed amount off']].map(([v, l]) => <label key={v} className="sp-check"><input type="radio" name="cp-kind" checked={f.kind === v} onChange={() => setF({ ...f, kind: v })} />{l}</label>)}</div>
       <div className="sp-grid sp-grid-2" style={{ gap: 10 }}>
         {f.kind === 'percent' ? <div className="sp-field"><label htmlFor="cp-pct">Percent off</label><input id="cp-pct" className="sp-input sp-num" type="number" min="1" max="100" value={f.discountPercentage} onChange={set('discountPercentage')} /></div>

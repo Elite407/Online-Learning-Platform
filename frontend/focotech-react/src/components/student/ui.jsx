@@ -175,13 +175,15 @@ export function Tabs({ tabs, value, onChange, label }) {
 
 export function Modal({ title, onClose, children, footer, labelledBy = 'sp-modal-title', wide = false }) {
   const ref = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const prev = document.activeElement;
     const node = ref.current;
     const focusable = () => node?.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') || [];
     focusable()[0]?.focus();
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current?.();
       if (e.key === 'Tab') {
         const items = Array.from(focusable()); if (!items.length) return;
         const first = items[0]; const last = items[items.length - 1];
@@ -191,7 +193,7 @@ export function Modal({ title, onClose, children, footer, labelledBy = 'sp-modal
     };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); prev?.focus?.(); };
-  }, [onClose]);
+  }, []);
   return (
     <div className="sp-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`sp-modal${wide ? ' sp-modal-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy} ref={ref}>
