@@ -34,6 +34,13 @@ public class EmailService {
     @Value("${spring.mail.username:}")
     private String senderEmail;
 
+    @Value("${app.mail.from-address:${MAIL_FROM_ADDRESS:}}")
+    private String fromAddress;
+
+    private String senderAddress() {
+        return fromAddress != null && !fromAddress.isBlank() ? fromAddress.trim() : senderEmail;
+    }
+
     @Value("${app.mail.fail-on-unconfigured:false}")
     private boolean failOnUnconfigured = false;
 
@@ -64,7 +71,7 @@ public class EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(to);
             helper.setSubject("Refund request " + decision + " — Focotech");
             String text = "Hello " + name + ",\nYour refund request for " + course + " (" + order + ") was " + decision
@@ -97,7 +104,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Focotech Verification Code: " + otpCode);
 
@@ -147,7 +154,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Payment Confirmed: Enrollment in " + courseTitle);
 
@@ -197,7 +204,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Payment Alert: Course Enrollment Not Completed");
 
@@ -229,7 +236,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Refund Confirmed: " + courseTitle);
 
@@ -261,207 +268,9 @@ public class EmailService {
     private String buildPaymentSuccessHtml(String name, String toEmail, String courseTitle, String invoiceNumber,
                                           String transactionId, String orderId, BigDecimal amount,
                                           String invoiceUrl) {
-        BigDecimal safeAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0) ? amount : new BigDecimal("499.00");
-        BigDecimal baseAmount = safeAmount.divide(taxDivisor(orderId), 2, RoundingMode.HALF_UP);
-        BigDecimal gstAmount = safeAmount.subtract(baseAmount);
-        BigDecimal cgst = gstAmount.divide(new BigDecimal("2"), 2, RoundingMode.HALF_UP);
-        BigDecimal sgst = gstAmount.divide(new BigDecimal("2"), 2, RoundingMode.HALF_UP);
-
-        String invNum = (invoiceNumber != null && !invoiceNumber.isBlank()) ? invoiceNumber : "INV-202611-" + (orderId != null && orderId.length() >= 6 ? orderId.substring(orderId.length() - 6) : "000000");
-        String txnId = (transactionId != null && !transactionId.isBlank()) ? transactionId : "TXN-" + System.currentTimeMillis();
-        String ordId = (orderId != null && !orderId.isBlank()) ? orderId : "OLP-ORD";
-        String dateStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a"));
-        return """
-                <!DOCTYPE html>
-                <html lang="en">
-                <head>
-                  <meta charset="UTF-8">
-                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                  <title>Payment Receipt</title>
-                </head>
-                <body style="margin: 0; padding: 0; background-color: #f7f4f1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
-                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="background-color: #f7f4f1; padding: 36px 12px;">
-                    <tr>
-                      <td align="center">
-                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="max-width: 580px; background-color: #ffffff; border-radius: 14px; border: 1px solid #e8e2dc; box-shadow: 0 4px 20px rgba(30, 27, 25, 0.05); overflow: hidden;">
-                          
-                          <!-- Top Brand Accent Line -->
-                          <tr>
-                            <td style="background-color: #ff5a36; height: 4px;"></td>
-                          </tr>
-
-                          <!-- Header with Wordmark -->
-                          <tr>
-                            <td style="padding: 28px 32px 8px 32px; text-align: left;">
-                              <div style="font-size: 22px; font-weight: 800; letter-spacing: -0.5px; color: #1e1b19; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-                                FOCO<span style="color: #ff5a36;">TECH</span>
-                              </div>
-                            </td>
-                          </tr>
-
-                          <!-- Body Content -->
-                          <tr>
-                            <td style="padding: 12px 32px 28px 32px;">
-                              <h1 style="margin: 0 0 10px 0; font-size: 22px; font-weight: 800; color: #1e1b19; letter-spacing: -0.3px;">
-                                Payment Confirmed & Enrolled! 🎉
-                              </h1>
-                              
-                              <p style="margin: 0 0 14px 0; font-size: 14px; line-height: 22px; color: #443e3a;">
-                                Hello, <strong style="color: #1e1b19;">%s</strong>
-                              </p>
-                              
-                              <p style="margin: 0 0 18px 0; font-size: 14px; line-height: 22px; color: #443e3a;">
-                                Your payment for <strong style="color: #1e1b19;">"%s"</strong> was successful. Lifetime course access and assignment materials are now active on your dashboard.
-                              </p>
-
-                              <!-- Embedded Full GST Tax Invoice Receipt -->
-                              <div style="background-color: #ffffff; border: 1px solid #e5ded7; border-radius: 10px; margin: 20px 0 18px 0; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.03);">
-                                
-                                <!-- Receipt Card Header -->
-                                <div style="background-color: #faf6f2; border-bottom: 2px solid #ff5a36; padding: 16px 20px;">
-                                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%">
-                                    <tr>
-                                      <td style="vertical-align: top;">
-                                        <div style="font-size: 16px; font-weight: 800; color: #1e1b19;">
-                                          FOCO<span style="color: #ff5a36;">TECH</span>
-                                        </div>
-                                        <div style="font-size: 11px; color: #786f68; margin-top: 2px; line-height: 15px;">
-                                          Online Learning Technologies Pvt. Ltd.<br>
-                                          GSTIN: 24AAACF1234F1Z5 &bull; HSN: 999293
-                                        </div>
-                                      </td>
-                                      <td style="text-align: right; vertical-align: top;">
-                                        <span style="display: inline-block; background-color: #fff0eb; color: #ff5a36; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 12px; text-transform: uppercase;">OFFICIAL TAX INVOICE</span>
-                                        <div style="font-family: 'SFMono-Regular', Consolas, monospace; font-size: 12px; font-weight: 700; color: #1e1b19; margin-top: 4px;">%s</div>
-                                        <div style="font-size: 11px; color: #786f68;">Issued: %s</div>
-                                      </td>
-                                    </tr>
-                                  </table>
-                                </div>
-
-                                <!-- Receipt Billed Details -->
-                                <div style="padding: 16px 20px;">
-                                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="font-size: 12px; line-height: 18px; margin-bottom: 14px;">
-                                    <tr>
-                                      <td style="width: 50%%; vertical-align: top;">
-                                        <div style="font-size: 10px; font-weight: 700; color: #786f68; text-transform: uppercase; margin-bottom: 2px;">BILLED TO (STUDENT)</div>
-                                        <strong style="color: #1e1b19; font-size: 13px;">%s</strong><br>
-                                        <span style="color: #6d635c;">%s</span>
-                                      </td>
-                                      <td style="width: 50%%; vertical-align: top; text-align: right;">
-                                        <div style="font-size: 10px; font-weight: 700; color: #786f68; text-transform: uppercase; margin-bottom: 2px;">PAYMENT DETAILS</div>
-                                        Order Ref: <code style="font-family: monospace; color: #1e1b19; font-weight: 600;">%s</code><br>
-                                        Txn ID: <code style="font-family: monospace; color: #ff5a36; font-weight: 700;">%s</code><br>
-                                        Status: <strong style="color: #047857;">Paid & Confirmed</strong>
-                                      </td>
-                                    </tr>
-                                  </table>
-
-                                  <!-- Item Table -->
-                                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="border-collapse: collapse; font-size: 12px; margin-bottom: 14px;">
-                                    <thead>
-                                      <tr style="background-color: #faf6f2; border-top: 1px solid #eae3dc; border-bottom: 1px solid #eae3dc;">
-                                        <th style="text-align: left; padding: 8px 10px; color: #6d635c; font-weight: 700;">Course Description</th>
-                                        <th style="text-align: center; padding: 8px 10px; color: #6d635c; font-weight: 700;">HSN</th>
-                                        <th style="text-align: right; padding: 8px 10px; color: #6d635c; font-weight: 700;">Amount (INR)</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      <tr>
-                                        <td style="padding: 10px; border-bottom: 1px solid #f0dfd3; color: #1e1b19;">
-                                          <strong style="font-size: 13px;">%s</strong><br>
-                                          <span style="font-size: 11px; color: #786f68;">Full Lifetime Course Access with Verified Certificate</span>
-                                        </td>
-                                        <td style="text-align: center; padding: 10px; border-bottom: 1px solid #f0dfd3; color: #6d635c;">999293</td>
-                                        <td style="text-align: right; padding: 10px; border-bottom: 1px solid #f0dfd3; font-weight: 700; color: #1e1b19;">₹%s</td>
-                                      </tr>
-                                    </tbody>
-                                  </table>
-
-                                  <!-- Financial Breakdown -->
-                                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="font-size: 12px; line-height: 20px;">
-                                    <tr>
-                                      <td style="width: 45%%;"></td>
-                                      <td style="width: 55%%;">
-                                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%">
-                                          <tr>
-                                            <td style="color: #6d635c; padding: 2px 0;">Taxable Base Value:</td>
-                                            <td style="text-align: right; color: #1e1b19; padding: 2px 0;">₹%s</td>
-                                          </tr>
-                                          <tr>
-                                            <td style="color: #6d635c; padding: 2px 0;">CGST:</td>
-                                            <td style="text-align: right; color: #1e1b19; padding: 2px 0;">₹%s</td>
-                                          </tr>
-                                          <tr>
-                                            <td style="color: #6d635c; padding: 2px 0;">SGST:</td>
-                                            <td style="text-align: right; color: #1e1b19; padding: 2px 0;">₹%s</td>
-                                          </tr>
-                                          <tr style="border-top: 2px solid #1e1b19;">
-                                            <td style="font-size: 13px; font-weight: 800; color: #1e1b19; padding: 6px 0 0 0;">Total Paid:</td>
-                                            <td style="text-align: right; font-size: 16px; font-weight: 800; color: #1e1b19; padding: 6px 0 0 0;">₹%s</td>
-                                          </tr>
-                                        </table>
-                                      </td>
-                                    </tr>
-                                  </table>
-                                </div>
-
-                                <div style="background-color: #faf6f2; padding: 10px 20px; border-top: 1px dashed #eae3dc; text-align: center; font-size: 11px; color: #786f68;">
-                                  ✓ Official Computer-Generated GST Tax Invoice &bull; Authorized by Focotech
-                                </div>
-                              </div>
-
-                              <!-- Instant Receipt Action Notice -->
-                              <div style="background-color: #fbf7f4; border-left: 3px solid #ff5a36; border-radius: 6px; padding: 12px 14px; margin: 18px 0 16px 0;">
-                                <div style="font-size: 12px; line-height: 18px; color: #5a524c;">
-                                  <strong style="color: #1e1b19;">📥 Download or Print Receipt:</strong><br>
-                                  1. An official receipt file (<strong>Tax-Invoice-%s.html</strong>) is <strong>attached directly to this email</strong>.<br>
-                                  2. You can also print or save as PDF right now by pressing <strong>Ctrl+P (or ⌘P)</strong> in your email client.
-                                </div>
-                              </div>
-
-                              <p style="font-size: 12px; color: #5a524c;">
-                                To retrieve the receipt later, sign in and open Transactions on your student dashboard.
-                              </p>
-
-                              <p style="margin: 18px 0 0 0; font-size: 13px; line-height: 20px; color: #8a817a;">
-                                Thank you for learning with Focotech. Happy learning!
-                              </p>
-                            </td>
-                          </tr>
-
-                          <!-- Divider -->
-                          <tr>
-                            <td style="padding: 0 32px;">
-                              <div style="border-top: 1px solid #eee7e2;"></div>
-                            </td>
-                          </tr>
-
-                          <!-- Footer -->
-                          <tr>
-                            <td style="padding: 20px 32px; background-color: #faf7f4; text-align: left;">
-                              <p style="margin: 0 0 4px 0; font-size: 12px; color: #5a524c; font-weight: 600;">
-                                Focotech &bull; Master In-Demand Tech Skills
-                              </p>
-                              <p style="margin: 0; font-size: 11px; color: #8a817a; line-height: 16px;">
-                                &copy; 2026 Focotech. All rights reserved. &bull; Automated message, please do not reply.
-                              </p>
-                            </td>
-                          </tr>
-
-                        </table>
-                      </td>
-                    </tr>
-                  </table>
-                </body>
-                </html>
-                """.formatted(
-                        name, courseTitle, invNum, dateStr,
-                        name, toEmail, ordId, txnId,
-                        courseTitle, safeAmount.toPlainString(),
-                        baseAmount.toPlainString(), cgst.toPlainString(), sgst.toPlainString(), safeAmount.toPlainString(),
-                        invNum
-                );
+        return TransactionalEmailTemplates.payment(name, toEmail, courseTitle, invoiceNumber,
+                transactionId, orderId, amount, taxDivisor(orderId),
+                LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a")));
     }
 
     private String buildRefundConfirmationHtml(String name, String toEmail, String courseTitle, String orderId,
@@ -651,7 +460,7 @@ public class EmailService {
     private String buildStandaloneReceiptHtml(String name, String email, String courseTitle,
                                               String invoiceNumber, String transactionId,
                                               String orderId, BigDecimal amount) {
-        BigDecimal safeAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0) ? amount : new BigDecimal("499.00");
+        BigDecimal safeAmount = amount == null ? BigDecimal.ZERO : amount.max(BigDecimal.ZERO);
         BigDecimal baseAmount = safeAmount.divide(taxDivisor(orderId), 2, RoundingMode.HALF_UP);
         BigDecimal gstAmount = safeAmount.subtract(baseAmount);
         BigDecimal cgst = gstAmount.divide(new BigDecimal("2"), 2, RoundingMode.HALF_UP);
@@ -668,21 +477,21 @@ public class EmailService {
                   <meta charset="UTF-8">
                   <title>Tax Invoice - %s</title>
                   <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 40px; background: #fcf6f2; color: #1e1916; }
+                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 40px; background: #f5efe4; color: #1d1c1a; }
                     .action-bar { max-width: 680px; margin: 0 auto 20px auto; display: flex; justify-content: flex-end; gap: 10px; }
                     .btn-action { padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; border: none; }
-                    .btn-print { background: #ff5a36; color: #fff; }
-                    .invoice-card { max-width: 680px; margin: 0 auto; background: #fff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); border: 1px solid #fae8dc; }
-                    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #ff5a36; padding-bottom: 20px; margin-bottom: 24px; }
+                    .btn-print { background: #2453e0; color: #fff; }
+                    .invoice-card { max-width: 680px; margin: 0 auto; background: #fff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); border: 1px solid #e2d8c6; }
+                    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #2453e0; padding-bottom: 20px; margin-bottom: 24px; }
                     .logo { font-size: 24px; font-weight: 900; }
-                    .logo span { color: #ff5a36; }
+                    .logo span { color: #2453e0; }
                     .details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; font-size: 13px; line-height: 1.6; }
                     table { width: 100%%; border-collapse: collapse; margin-bottom: 24px; font-size: 13px; }
-                    th { text-align: left; padding: 10px; background: #faf6f2; color: #6d635c; border-bottom: 1px solid #f0dfd3; }
+                    th { text-align: left; padding: 10px; background: #ede4d4; color: #6d635c; border-bottom: 1px solid #f0dfd3; }
                     td { padding: 12px 10px; border-bottom: 1px solid #f0dfd3; }
                     .summary { margin-left: auto; width: 280px; font-size: 13px; }
                     .summary-row { display: flex; justify-content: space-between; padding: 4px 0; color: #6d635c; }
-                    .total-row { display: flex; justify-content: space-between; padding: 10px 0; border-top: 2px solid #1e1916; font-size: 16px; font-weight: 800; }
+                    .total-row { display: flex; justify-content: space-between; padding: 10px 0; border-top: 2px solid #1d1c1a; font-size: 16px; font-weight: 800; }
                     @media print { body { background: #fff; padding: 0; } .action-bar { display: none !important; } .invoice-card { box-shadow: none; border: none; padding: 0; } }
                   </style>
                 </head>
@@ -697,7 +506,7 @@ public class EmailService {
                         <p style="margin: 4px 0 0; font-size: 11px; color: #8e8076;">Online Learning Technologies Pvt. Ltd.<br>GSTIN: 24AAACF1234F1Z5 | HSN: 999293</p>
                       </div>
                       <div style="text-align: right;">
-                        <span style="background: #fff0eb; color: #ff5a36; padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: bold;">OFFICIAL TAX INVOICE</span>
+                        <span style="background: #e3eaff; color: #2453e0; padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: bold;">OFFICIAL TAX INVOICE</span>
                         <h2 style="margin: 8px 0 2px; font-size: 16px; font-weight: 800;">%s</h2>
                         <p style="margin: 0; font-size: 11px; color: #8e8076;">Issued: %s</p>
                       </div>
@@ -968,7 +777,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Course Association Request " + decisionLabel + ": " + safeCourseTitle);
 
@@ -1016,7 +825,7 @@ public class EmailService {
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Focotech [" + safeType + "]: " + safeTitle);
 
@@ -1135,7 +944,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Your Focotech " + safeRole + " account has been created");
 
@@ -1182,7 +991,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Course Instructor Update: " + safeCourseTitle + " (" + safeAction + ")");
 
@@ -1218,7 +1027,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Instructor Application " + decisionLabel + " — Focotech");
 
@@ -1275,7 +1084,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Course Review Update: " + safeCourseTitle + " - " + decisionLabel);
 
@@ -1378,7 +1187,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Focotech Password Reset Request");
 
@@ -1432,96 +1241,7 @@ public class EmailService {
     }
 
     private String buildOtpHtml(String email, String name, String otpCode, String purpose, int expiryMinutes) {
-        String displayName = (name != null && !name.isBlank()) ? name.trim() : email;
-        return """
-                <!DOCTYPE html>
-                <html lang="en">
-                <head>
-                  <meta charset="UTF-8">
-                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                  <title>Verification Code</title>
-                </head>
-                <body style="margin: 0; padding: 0; background-color: #f7f4f1; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
-                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="background-color: #f7f4f1; padding: 48px 16px;">
-                    <tr>
-                      <td align="center">
-                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="max-width: 520px; background-color: #ffffff; border-radius: 12px; border: 1px solid #e8e2dc; box-shadow: 0 4px 16px rgba(30, 27, 25, 0.04); overflow: hidden;">
-                          
-                          <tr>
-                            <td style="background-color: #ff5a36; height: 4px;"></td>
-                          </tr>
-
-                          <tr>
-                            <td style="padding: 36px 40px 12px 40px; text-align: left;">
-                              <div style="font-size: 22px; font-weight: 800; letter-spacing: -0.5px; color: #1e1b19; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-                                FOCO<span style="color: #ff5a36;">TECH</span>
-                              </div>
-                            </td>
-                          </tr>
-
-                          <tr>
-                            <td style="padding: 12px 40px 32px 40px;">
-                              <h1 style="margin: 0 0 12px 0; font-size: 22px; font-weight: 700; color: #1e1b19; letter-spacing: -0.3px;">
-                                Verification Code
-                              </h1>
-                              
-                              <p style="margin: 0 0 16px 0; font-size: 15px; line-height: 24px; color: #443e3a;">
-                                Hello, <strong style="color: #1e1b19;">%s</strong>
-                              </p>
-                              
-                              <p style="margin: 0 0 24px 0; font-size: 15px; line-height: 24px; color: #443e3a;">
-                                Please use the 6-digit verification code below to complete your %s on Focotech (<span style="color: #1e1b19; font-weight: 600;">%s</span>):
-                              </p>
-
-                              <div style="background-color: #faf7f4; border: 1px solid #eae3dc; border-radius: 8px; padding: 24px 16px; text-align: center; margin: 24px 0 16px 0;">
-                                <div style="font-family: 'SFMono-Regular', Consolas, Menlo, Monaco, monospace; font-size: 38px; font-weight: 700; letter-spacing: 10px; color: #1e1b19; padding-left: 10px;">
-                                  %s
-                                </div>
-                                <div style="margin-top: 10px; font-size: 12px; font-weight: 500; color: #786f68;">
-                                  Valid for %d minutes &bull; One-time use only
-                                </div>
-                              </div>
-
-                              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%%" style="background-color: #faf7f4; border-left: 3px solid #ff5a36; border-radius: 4px; padding: 12px 14px; margin: 24px 0 20px 0;">
-                                <tr>
-                                  <td>
-                                    <p style="margin: 0; font-size: 12px; line-height: 18px; color: #5a524c;">
-                                      <strong style="color: #1e1b19;">Security Notice:</strong> Never share this code with anyone. Focotech staff will never ask for your verification code.
-                                    </p>
-                                  </td>
-                                </tr>
-                              </table>
-
-                              <p style="margin: 20px 0 0 0; font-size: 13px; line-height: 20px; color: #8a817a;">
-                                If you did not make this request, you can safely ignore this email.
-                              </p>
-                            </td>
-                          </tr>
-
-                          <tr>
-                            <td style="padding: 0 40px;">
-                              <div style="border-top: 1px solid #eee7e2;"></div>
-                            </td>
-                          </tr>
-
-                          <tr>
-                            <td style="padding: 24px 40px; background-color: #faf7f4; text-align: left;">
-                              <p style="margin: 0 0 4px 0; font-size: 12px; color: #5a524c; font-weight: 600;">
-                                Focotech &bull; Master In-Demand Tech Skills
-                              </p>
-                              <p style="margin: 0; font-size: 11px; color: #8a817a; line-height: 16px;">
-                                &copy; 2026 Focotech. All rights reserved. &bull; Automated message, please do not reply.
-                              </p>
-                            </td>
-                          </tr>
-
-                        </table>
-                      </td>
-                    </tr>
-                  </table>
-                </body>
-                </html>
-                """.formatted(displayName, purpose, email, otpCode, expiryMinutes);
+        return TransactionalEmailTemplates.otp(email, name, otpCode, purpose, expiryMinutes);
     }
 
     /**
@@ -1538,7 +1258,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
 
-            helper.setFrom(senderEmail, "Online Learning Platform");
+            helper.setFrom(senderAddress(), "Online Learning Platform");
             helper.setTo(toEmail);
 
             boolean isReady = "READY".equalsIgnoreCase(status);
@@ -1611,7 +1331,7 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(senderEmail, "Focotech");
+            helper.setFrom(senderAddress(), "Focotech");
             helper.setTo(toEmail);
             helper.setSubject("Subscription Confirmed: " + courseTitle + " (" + (planName != null ? planName : "Active Plan") + ")");
 

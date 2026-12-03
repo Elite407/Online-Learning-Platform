@@ -92,27 +92,37 @@ public class InvoiceService {
                   <meta charset="UTF-8">
                   <title>Tax Invoice - %s</title>
                   <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 40px; background: #fcf6f2; color: #1e1916; }
+                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 40px; background: #f5efe4; color: #1d1c1a; }
                     .action-bar { max-width: 700px; margin: 0 auto 20px auto; display: flex; justify-content: flex-end; gap: 12px; }
                     .btn-action { display: inline-flex; align-items: center; gap: 6px; padding: 10px 18px; border-radius: 12px; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; border: none; transition: 0.2s; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
-                    .btn-print { background: #ff5a36; color: #fff; }
-                    .btn-print:hover { background: #e5411d; }
-                    .btn-download { background: #1e1916; color: #fff; }
+                    .btn-print { background: #2453e0; color: #fff; }
+                    .btn-print:hover { background: #173a9e; }
+                    .btn-download { background: #1d1c1a; color: #fff; }
                     .btn-download:hover { background: #000; }
-                    .invoice-card { max-width: 700px; margin: 0 auto; background: #fff; padding: 48px; border-radius: 20px; box-shadow: 0 4px 24px rgba(0,0,0,0.06); border: 1px solid #fae8dc; }
-                    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #ff5a36; padding-bottom: 24px; margin-bottom: 28px; }
+                    .invoice-card { max-width: 700px; margin: 0 auto; background: #fffcf6; padding: 48px; border-radius: 20px; box-shadow: 7px 7px 0 #1d1c1a; border: 2px solid #1d1c1a; }
+                    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2453e0; padding-bottom: 24px; margin-bottom: 28px; }
                     .logo { font-size: 24px; font-weight: 900; letter-spacing: -0.5px; }
-                    .logo span { color: #ff5a36; }
-                    .tax-badge { font-size: 11px; font-weight: bold; background: #fff0eb; color: #ff5a36; padding: 4px 10px; border-radius: 20px; text-transform: uppercase; }
+                    .logo span { color: #2453e0; }
+                    .tax-badge { font-size: 11px; font-weight: bold; background: #e3eaff; color: #2453e0; padding: 4px 10px; border-radius: 20px; text-transform: uppercase; }
                     .details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 32px; font-size: 13px; line-height: 1.6; }
                     .details-box h4 { margin: 0 0 6px 0; font-size: 11px; text-transform: uppercase; color: #9d8d85; letter-spacing: 0.5px; }
                     table { width: 100%%; border-collapse: collapse; margin-bottom: 32px; font-size: 13px; }
-                    th { text-align: left; padding: 12px; background: #faf6f2; color: #6d635c; font-weight: 700; border-bottom: 1px solid #f0dfd3; }
+                    th { text-align: left; padding: 12px; background: #ede4d4; color: #6d635c; font-weight: 700; border-bottom: 1px solid #f0dfd3; }
                     td { padding: 14px 12px; border-bottom: 1px solid #f0dfd3; }
                     .summary { margin-left: auto; width: 280px; font-size: 13px; }
                     .summary-row { display: flex; justify-content: space-between; padding: 6px 0; color: #6d635c; }
-                    .total-row { display: flex; justify-content: space-between; padding: 12px 0; border-top: 2px solid #1e1916; font-size: 16px; font-weight: 800; color: #1e1916; }
+                    .total-row { display: flex; justify-content: space-between; padding: 12px 0; border-top: 2px solid #1d1c1a; font-size: 16px; font-weight: 800; color: #1d1c1a; }
                     .footer { margin-top: 40px; padding-top: 20px; border-top: 1px dashed #e8dcd5; font-size: 11px; color: #8e8076; text-align: center; }
+                    @media (max-width: 600px) {
+                      body { padding: 16px 8px; }
+                      .invoice-card { padding: 24px 16px; }
+                      .header { gap: 16px; flex-wrap: wrap; }
+                      .details-grid { grid-template-columns: 1fr; gap: 16px; }
+                      .details-box { text-align: left !important; overflow-wrap: anywhere; }
+                      table { font-size: 12px; }
+                      th, td { padding: 10px 5px; overflow-wrap: anywhere; }
+                      .summary { width: 100%%; }
+                    }
                     @media print { 
                       body { background: #fff; padding: 0; } 
                       .action-bar { display: none !important; }

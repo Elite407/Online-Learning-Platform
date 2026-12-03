@@ -43,6 +43,43 @@ class EmailServiceTest {
     }
 
     @Test
+    void invoiceUsesVerifiedSenderInsteadOfSmtpLogin() throws Exception {
+        ReflectionTestUtils.setField(emailService, "senderEmail", "login@smtp-brevo.com");
+        ReflectionTestUtils.setField(emailService, "fromAddress", "  receipts@focotech.com  ");
+        MimeMessage message = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(message);
+
+        emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
+                "ORDER-1", "PAY-1", "INV-1", new BigDecimal("118.00"), null, "<html>Receipt</html>");
+
+        verify(mailSender).send(message);
+        assertEquals("receipts@focotech.com",
+                ((jakarta.mail.internet.InternetAddress) message.getFrom()[0]).getAddress());
+        assertEquals("login@smtp-brevo.com", ReflectionTestUtils.getField(emailService, "senderEmail"));
+        assertEquals(2, ((Multipart) message.getContent()).getCount());
+    }
+
+    @Test
+    void otpTemplateEscapesRecipientAndRetainsCodeAndExpiry() {
+        String html = TransactionalEmailTemplates.otp("student@example.com", "<script>alert(1)</script>",
+                "123456", "Password Reset", 10);
+        assertFalse(html.contains("<script>"));
+        assertTrue(html.contains("&lt;script&gt;"));
+        assertTrue(html.contains("123456"));
+        assertTrue(html.contains("Valid for 10 minutes"));
+    }
+
+    @Test
+    void invoiceTemplatePreservesZeroAmountAndEscapesCourseTitle() {
+        String html = TransactionalEmailTemplates.payment("Student", "student@example.com", "<b>Java</b>",
+                "INV-1", "PAY-1", "ORDER-1", BigDecimal.ZERO, new BigDecimal("1.18"), "03 Dec 2026");
+        assertTrue(html.contains("&lt;b&gt;Java&lt;/b&gt;"));
+        assertFalse(html.contains("<b>Java</b>"));
+        assertTrue(html.contains("&#8377;0.00"));
+        assertFalse(html.contains("499.00"));
+    }
+
+    @Test
     void testSendOtpEmail_ConfiguredHttpsProvider_AvoidsBlockedSmtpPort() {
         when(brevoEmailClient.isConfigured()).thenReturn(true);
 
