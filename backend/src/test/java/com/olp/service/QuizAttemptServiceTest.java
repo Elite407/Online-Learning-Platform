@@ -755,4 +755,99 @@ class QuizAttemptServiceTest {
                 assertEquals(1, evalSummary.getPartiallyCorrectCount());
                 assertEquals(1, evalSummary.getUnansweredCount());
         }
+
+        @Test
+        void testStudentCourseQuizzesSaveAnswerNewMasteryAndWithheldRedaction_KillsRemainingMutants() {
+                assertThrows(IllegalArgumentException.class,
+                                () -> attemptService.getStudentCourseQuizzes(enrolledStudent, null));
+                when(enrollmentRepository.existsByStudentIdAndCourseId(4, 10)).thenReturn(false);
+                assertThrows(AccessDeniedException.class,
+                                () -> attemptService.getStudentCourseQuizzes(unenrolledStudent, 10));
+
+                when(enrollmentRepository.existsByStudentIdAndCourseId(3, 10)).thenReturn(true);
+                when(quizRepository.findByCourseIdAndStatusOrderByCreatedAtDesc(10, QuizStatus.PUBLISHED))
+                                .thenReturn(List.of(publishedQuiz));
+                when(quizQuestionRepository.findByQuizIdOrderByOrderIndexAsc(100)).thenReturn(List.of());
+                when(quizAttemptRepository.countByQuizIdAndStudentId(100, 3)).thenReturn(0L);
+                assertEquals(1, attemptService.getStudentCourseQuizzes(enrolledStudent, 10).size());
+
+                // Mastery tracking + custom policy tolerance during submit
+                MasteryService masteryService = mock(MasteryService.class);
+                attemptService.setMasteryService(masteryService);
+                publishedQuiz.setNumericTolerance(new BigDecimal("0.01"));
+                publishedQuiz.setShowCorrectAnswers(false);
+                publishedQuiz.setFeedbackReleased(false);
+
+                Question qMcq = new Question(course, instructor, "MCQ?", QuestionType.MULTIPLE_CHOICE,
+                                "[\"A\",\"B\"]", "A", new BigDecimal("5.00"), BigDecimal.ZERO);
+                qMcq.setId(601);
+                QuizQuestion qq = new QuizQuestion(publishedQuiz, qMcq, 1, new BigDecimal("5.00"), BigDecimal.ZERO, false);
+
+                QuizAttempt activeAttempt = new QuizAttempt(
+                                publishedQuiz, enrolledStudent, 1, baseTime, baseTime.plusMinutes(30));
+                activeAttempt.setId(950);
+                activeAttempt.setStatus(QuizAttemptStatus.IN_PROGRESS);
+
+                when(quizAttemptRepository.findByIdAndQuizId(950, 100)).thenReturn(Optional.of(activeAttempt));
+                when(quizQuestionRepository.findByQuizIdOrderByOrderIndexAsc(100)).thenReturn(List.of(qq));
+                when(quizAttemptRepository.save(any(QuizAttempt.class))).thenAnswer(inv -> inv.getArgument(0));
+
+                QuizSubmissionRequest subReq = new QuizSubmissionRequest();
+                subReq.setAnswers(List.of(new QuestionAnswerSubmission(601, "A")));
+                com.olp.dto.GradingPolicy customPol = new com.olp.dto.GradingPolicy();
+                subReq.setPolicy(customPol);
+
+                QuizAttemptResponse subResp = attemptService.submitQuizAttempt(enrolledStudent, 100, 950, subReq);
+                assertNotNull(subResp.getEvaluationSummary());
+                assertNull(subResp.getEvaluationSummary().getOverallFeedback());
+                assertNull(subResp.getEvaluationSummary().getResults().get(0).getCorrectAnswer());
+                verify(masteryService).recordOutcome(eq(enrolledStudent), eq(qMcq), eq(new BigDecimal("1.0000")), isNull());
+
+                // Inactive student & saveAttemptAnswer new/expired/submitted guards
+                User suspended = new User("Susp", "s@olp.com", "h", "student", "suspended");
+                suspended.setId(99);
+                assertThrows(AccessDeniedException.class, () -> attemptService.getStudentCourseQuizzes(suspended, 10));
+                assertThrows(IllegalArgumentException.class,
+                                () -> attemptService.saveAttemptAnswer(enrolledStudent, 100, 950, null));
+                // activeAttempt is now SUBMITTED -> IllegalStateException
+                assertThrows(IllegalStateException.class,
+                                () -> attemptService.saveAttemptAnswer(enrolledStudent, 100, 950,
+                                                new com.olp.dto.SaveAnswerRequest(601, "A")));
+
+                // New IN_PROGRESS attempt saves new answer when not yet present, expires when past expiresAt
+                QuizAttempt liveAttempt = new QuizAttempt(
+                                publishedQuiz, enrolledStudent, 2, baseTime, baseTime.plusMinutes(30));
+                liveAttempt.setId(951);
+                liveAttempt.setStatus(QuizAttemptStatus.IN_PROGRESS);
+                when(quizAttemptRepository.findByIdAndQuizId(951, 100)).thenReturn(Optional.of(liveAttempt));
+                when(quizAttemptAnswerRepository.findByAttemptIdAndQuestionId(951, 601)).thenReturn(Optional.empty());
+                attemptService.saveAttemptAnswer(enrolledStudent, 100, 951, new com.olp.dto.SaveAnswerRequest(601, "B"));
+                verify(quizAttemptAnswerRepository).save(argThat(a -> "B".equals(a.getSubmittedAnswer())));
+
+                assertThrows(ResourceNotFoundException.class,
+                                () -> attemptService.saveAttemptAnswer(enrolledStudent, 100, 951,
+                                                new com.olp.dto.SaveAnswerRequest(9999, "B")));
+
+                setServerTime(baseTime.plusMinutes(35));
+                assertThrows(QuizAttemptExpiredException.class,
+                                () -> attemptService.saveAttemptAnswer(enrolledStudent, 100, 951,
+                                                new com.olp.dto.SaveAnswerRequest(601, "B")));
+                assertEquals(QuizAttemptStatus.EXPIRED, liveAttempt.getStatus());
+
+                // Student getAttemptEvaluation when resultsWithheld=true & EVALUATED_UNPUBLISHED coerced
+                setServerTime(baseTime);
+                publishedQuiz.setResultsWithheld(true);
+                QuizAttemptAnswer evalUnpub = new QuizAttemptAnswer(activeAttempt, qMcq, "A",
+                                new BigDecimal("5.00"), new BigDecimal("5.00"), EvaluationStatus.EVALUATED_UNPUBLISHED, "Hidden", baseTime);
+                when(quizAttemptAnswerRepository.findByAttemptId(950)).thenReturn(List.of(evalUnpub));
+                QuizEvaluationSummary withheldSum = attemptService.getAttemptEvaluation(enrolledStudent, 100, 950);
+                assertNull(withheldSum.getTotalAwardedMarks());
+                assertNull(withheldSum.getPassed());
+                assertEquals(BigDecimal.ZERO, withheldSum.getResults().get(0).getAwardedMarks());
+
+                publishedQuiz.setResultsWithheld(false);
+                QuizEvaluationSummary unpubSum = attemptService.getAttemptEvaluation(enrolledStudent, 100, 950);
+                assertEquals(EvaluationStatus.MANUAL_GRADING_REQUIRED, unpubSum.getResults().get(0).getStatus());
+                assertEquals(1, unpubSum.getManualGradingCount());
+        }
 }

@@ -183,6 +183,130 @@ class InstructorPayoutHistoryServiceTest {
         service.syncPayoutWebhookForEarning(p, 20, null, "payout.successful", "evt-3", null);
         verify(payoutRepository, atLeastOnce()).save(argThat(saved ->
                 "PAYOUT-ORD-20-E20".equals(saved.getGatewayReference()) && "successful".equals(saved.getStatus())));
+
+        // Null guards & existing payout update branches in syncPayoutWebhookForEarning
+        when(earningRepository.findById(999)).thenReturn(Optional.empty());
+        service.syncPayoutWebhookForEarning(p, 999, "REF-X", "payout.successful", "evt-none", null);
+        when(payoutRepository.findByGatewayReferenceForUpdate("REF-PEND")).thenReturn(Optional.of(pending));
+        service.syncPayoutWebhookForEarning(p, 20, "REF-PEND", "payout.successful", "evt-4", "");
+        assertEquals("successful", pending.getStatus());
+        assertNull(pending.getStatusReason());
+        assertNotNull(pending.getSettledAt());
+        assertTrue(pending.getEarningIdList().contains(20));
+
+        // Null payment / empty paymentEarnings guards + admin hold null guard
+        service.applyDisputeState(null, true, null, "e", null);
+        when(earningRepository.findByPaymentId(999)).thenReturn(List.of());
+        Payment noEarnPay = new Payment();
+        noEarnPay.setId(999);
+        service.applyDisputeState(noEarnPay, true, null, "e", null);
+        service.applyAdminHoldState(null, true, "reason");
+    }
+
+    @Test
+    void historyReconciliationDisputeLostHoldReleaseAndTimeline_KillSurvivingMutants() {
+        // Admin hold + release transitions
+        InstructorEarning heldEarning = earning(60, "halted", "success", "900");
+        InstructorEarning clearEarning = earning(61, "unpaid", "success", "100");
+        InstructorPayout batch = payout(6, "REF-BATCH", "pending", "1000", List.of(60, 61), LocalDateTime.of(2026, 11, 5, 10, 0));
+        when(payoutRepository.findByInstructorIdOrderByPayoutDateDesc(7)).thenReturn(List.of(batch));
+        service.applyAdminHoldState(heldEarning, true, "  KYC check  ");
+        assertEquals("held", batch.getStatus());
+        assertEquals("pending", batch.getPreHoldStatus());
+        assertEquals("KYC check", batch.getDisputeReason());
+
+        // Release blocked while earning still halted
+        when(earningRepository.findAllById(List.of(60, 61))).thenReturn(List.of(heldEarning, clearEarning));
+        service.applyAdminHoldState(heldEarning, false, "Try early");
+        assertEquals("held", batch.getStatus());
+
+        // Release succeeds once clear
+        heldEarning.setPayoutStatus("processing");
+        service.applyAdminHoldState(heldEarning, false, "KYC cleared");
+        assertEquals("pending", batch.getStatus());
+        assertFalse(Boolean.TRUE.equals(batch.getDisputeActive()));
+        assertEquals("Hold released: KYC cleared", batch.getStatusReason());
+
+        // Dispute won vs lost (prior successful vs prior failed)
+        Payment pay6 = new Payment();
+        pay6.setId(600);
+        pay6.setOrderId("ORD-600");
+        heldEarning.setPayment(pay6);
+        when(earningRepository.findByPaymentId(600)).thenReturn(List.of(heldEarning));
+        batch.setDisputeActive(true);
+        batch.setStatus("held");
+        batch.setPreHoldStatus("successful");
+        service.applyDisputeState(pay6, false, "won", "evt-w", null);
+        assertEquals("successful", batch.getStatus());
+        batch.setDisputeActive(true);
+        batch.setStatus("held");
+        batch.setPreHoldStatus("pending");
+        service.applyDisputeState(pay6, false, "lost", "evt-l", null);
+        assertEquals("failed", batch.getStatus());
+
+        // 3-source reconciliation + filters + summary + timeline detail
+        Course c = new Course(instructor, "Distributed Systems", "Desc", (com.olp.entity.CourseStatus) null);
+        c.setId(50);
+        heldEarning.setCourse(c);
+        clearEarning.setCourse(c);
+        clearEarning.setPayoutStatus("paid");
+        InstructorEarning delayedStandalone = earning(62, "delayed", "success", "250");
+        delayedStandalone.setCourse(c);
+        delayedStandalone.setCreatedAt(LocalDateTime.of(2026, 11, 8, 9, 0));
+        Payment p62 = new Payment();
+        p62.setOrderId("ORD-62");
+        delayedStandalone.setPayment(p62);
+
+        when(earningRepository.findByInstructorIdOrderByCreatedAtDesc(7))
+                .thenReturn(List.of(heldEarning, clearEarning, delayedStandalone));
+        when(payoutRepository.findByInstructorIdOrderByPayoutDateDesc(7)).thenReturn(List.of(batch));
+        when(paymentAuditService.list("payout.hold")).thenReturn(List.of());
+        when(paymentAuditService.list("payout.settled")).thenReturn(List.of(
+                Map.of("instructorId", 7, "reference", "LEGACY-1", "amount", "300", "status", "settled",
+                        "recordedAt", "2026-11-06T12:00:00", "earningIds", List.of(61)),
+                Map.of("instructorId", 7, "reference", "REF-BATCH", "amount", "1000") // deduplicated
+        ));
+
+        com.olp.dto.PayoutHistoryResponse hist = service.getPayoutHistory(
+                instructor, null, "ALL", "2026-11-01", "2026-11-30", "Distributed", 0, 10);
+        assertEquals(3L, hist.getTotalElements());
+        assertEquals(1, hist.getSummary().getSuccessfulCount());
+        assertEquals(1, hist.getSummary().getFailedCount());
+        assertEquals(1, hist.getSummary().getDelayedCount());
+
+        com.olp.dto.PayoutStatusSummaryDto summaryOnly = service.getPayoutStatusSummary(instructor, 7);
+        assertEquals(3L, summaryOnly.getTotalPayoutsCount());
+
+        // Timeline matching via reference, earningId, orderId + chargeback outcomes
+        com.olp.entity.WebhookEvent e1 = new com.olp.entity.WebhookEvent();
+        e1.setEventId("w1");
+        e1.setEventType("payout.pending");
+        e1.setPayload("{\"reference\":\"REF-BATCH\"}");
+        e1.setProcessedAt(LocalDateTime.of(2026, 11, 5, 10, 0));
+        com.olp.entity.WebhookEvent e2 = new com.olp.entity.WebhookEvent();
+        e2.setEventId("w2");
+        e2.setEventType("chargeback.resolved");
+        e2.setPayload("{\"orderId\":\"ORD-600\",\"outcome\":\"won\"}");
+        e2.setProcessedAt(LocalDateTime.of(2026, 11, 6, 10, 0));
+        when(earningRepository.findAllById(any())).thenReturn(List.of(heldEarning, clearEarning));
+        when(webhookEventRepository.findByEventTypeInOrderByProcessedAtDesc(anyList())).thenReturn(List.of(e2, e1));
+
+        com.olp.dto.PayoutDetailResponse detail = service.getPayoutDetail(instructor, "REF-BATCH");
+        assertEquals(2, detail.getTimeline().size());
+        assertEquals("pending", detail.getTimeline().get(0).getMappedStatus());
+        assertEquals("successful", detail.getTimeline().get(1).getMappedStatus());
+
+        // Validation guards
+        assertThrows(IllegalArgumentException.class,
+                () -> service.getPayoutHistory(instructor, null, "BOGUS", null, null, null, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.getPayoutHistory(instructor, null, "ALL", "2026-11-10", "2026-11-01", null, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.getPayoutDetail(instructor, " "));
+        when(payoutRepository.findByGatewayReference("OTHER-REF")).thenReturn(Optional.of(batch));
+        assertThrows(AccessDeniedException.class, () -> service.getPayoutDetail(instructor, "OTHER-REF"));
+        assertThrows(com.olp.exception.ResourceNotFoundException.class,
+                () -> service.getPayoutDetail(admin, "NON-EXISTENT"));
     }
 
     @Test

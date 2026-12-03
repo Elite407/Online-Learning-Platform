@@ -316,4 +316,78 @@ class StudentGamificationServiceTest {
         assertTrue(aliasResp.isUseAlias());
         assertEquals("Learner #1005", aliasResp.getEffectiveDisplayName());
     }
+
+    @Test
+    void testNullGuardsAllActivityPointValuesLeaderboardToggleForceAliasAndChallengeTargets() {
+        assertThrows(InvalidCredentialsException.class, () -> gamificationService.getProfile(null));
+        assertThrows(InvalidCredentialsException.class, () -> gamificationService.getAllBadgesForStudent(null));
+        assertThrows(InvalidCredentialsException.class, () -> gamificationService.getCourseLeaderboardWithMeta(null, 1, 10));
+        assertThrows(InvalidCredentialsException.class, () -> gamificationService.getActiveChallenges(null, 1));
+        assertThrows(InvalidCredentialsException.class, () -> gamificationService.getCourseGamificationSettingsForStudent(null, 1));
+        assertThrows(InvalidCredentialsException.class, () -> gamificationService.getLeaderboardAliasPreference(null, 1));
+        assertThrows(InvalidCredentialsException.class, () -> gamificationService.updateLeaderboardAliasPreference(null, null));
+        assertThrows(IllegalArgumentException.class, () -> gamificationService.updateLeaderboardAliasPreference(student, null));
+
+        // Broken streak (>1 day ago) resets streak to 1 + default activity points (EXAM_PASSED=50, COURSE_COMPLETED=150, etc.)
+        StudentGamification lapsed = new StudentGamification(student);
+        lapsed.setId(2);
+        lapsed.setTotalPoints(50);
+        lapsed.setCurrentStreakDays(9);
+        lapsed.setLongestStreakDays(9);
+        lapsed.setLastActivityDate(LocalDate.now(ZoneOffset.UTC).minusDays(3));
+
+        when(gamificationRepository.findByStudentId(5)).thenReturn(Optional.of(lapsed));
+        when(gamificationRepository.save(any(StudentGamification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(gamificationRepository.computeRankByPoints(anyInt())).thenReturn(1);
+        when(studentBadgeRepository.findByStudentId(5)).thenReturn(List.of());
+
+        LearningChallenge streakCh = new LearningChallenge(
+                null, "Streak 1", "Desc", 25, "STREAK_DAYS", 1,
+                LocalDateTime.now().minusDays(1), LocalDateTime.now().plusDays(1), true);
+        streakCh.setId(601);
+        when(challengeRepository.findActiveChallenges(any(LocalDateTime.class))).thenReturn(List.of(streakCh));
+        when(challengeProgressRepository.findByStudentIdAndChallengeId(5, 601)).thenReturn(Optional.empty());
+
+        GamificationProfileResponse examRes = gamificationService.recordActivity(student, "EXAM_PASSED", 11, "Final");
+        assertEquals(1, examRes.getCurrentStreakDays()); // reset
+        assertEquals(9, examRes.getLongestStreakDays()); // kept max
+        // 50 base + 50 exam + 25 challenge completion = 125 -> level 2
+        assertEquals(125, examRes.getTotalPoints());
+        assertEquals(2, examRes.getLevel());
+
+        // Course completion (+150), Discussion (+15), Assignment (+20), Unknown (+5)
+        when(challengeRepository.findActiveChallenges(any(LocalDateTime.class))).thenReturn(List.of());
+        gamificationService.recordActivity(student, "COURSE_COMPLETED", 1, "C");
+        gamificationService.recordActivity(student, "DISCUSSION_POST", 1, "D");
+        gamificationService.recordActivity(student, "ASSIGNMENT_SUBMITTED", 1, "A");
+        GamificationProfileResponse unkRes = gamificationService.recordActivity(student, "UNKNOWN_ACT", 1, "U");
+        assertEquals(125 + 150 + 15 + 20 + 5, unkRes.getTotalPoints());
+
+        // ForceAlias & Disabled leaderboard + disabled course challenges
+        Course course = new Course(student, "Systems", "Desc", CourseStatus.PUBLISHED);
+        course.setId(77);
+        CourseGamificationRule forceRule = new CourseGamificationRule();
+        forceRule.setCourse(course);
+        forceRule.setGamificationEnabled(true);
+        forceRule.setLeaderboardEnabled(false);
+        forceRule.setChallengesEnabled(false);
+        forceRule.setLeaderboardForceAlias(true);
+        when(courseRuleRepository.findByCourseId(77)).thenReturn(Optional.of(forceRule));
+
+        assertTrue(gamificationService.getLeaderboard(student, 77, 10).isEmpty());
+        assertTrue(gamificationService.getActiveChallenges(student, 77).isEmpty());
+        @SuppressWarnings("unchecked")
+        List<LeaderboardEntryDto> metaDisabledEntries =
+                (List<LeaderboardEntryDto>) gamificationService.getCourseLeaderboardWithMeta(student, 77, 10).get("entries");
+        assertTrue(metaDisabledEntries.isEmpty());
+
+        forceRule.setLeaderboardEnabled(true);
+        when(enrollmentRepository.findEnrolledStudentsByCourseId(77)).thenReturn(List.of(student));
+        when(gamificationRepository.findLeaderboardByStudentIds(eq(List.of(5)), any(Pageable.class))).thenReturn(List.of(lapsed));
+        when(leaderboardPreferenceRepository.findForStudentsAndCourse(List.of(5), 77)).thenReturn(List.of());
+        List<LeaderboardEntryDto> forcedBoard = gamificationService.getLeaderboard(student, 77, 200);
+        assertEquals(1, forcedBoard.size());
+        assertTrue(forcedBoard.get(0).isAnonymousAlias());
+        assertEquals("Learner #1005", forcedBoard.get(0).getStudentName());
+    }
 }

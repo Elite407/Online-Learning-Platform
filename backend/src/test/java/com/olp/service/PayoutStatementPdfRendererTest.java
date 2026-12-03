@@ -48,7 +48,10 @@ class PayoutStatementPdfRendererTest {
         stmt.setPaidOutInPeriod(BigDecimal.ZERO);
         stmt.setSha256Digest("abc123");
         stmt.setStatementSeriesKey("I7-20261101_20261130");
-        stmt.setCourseLineItems(List.of());
+        stmt.setCourseLineItems(null);
+        stmt.setCorrectionReason("   ");
+        stmt.setCommissionRate(null);
+        stmt.setGrossSales(null);
 
         byte[] bytes = renderer.renderPdf(stmt);
         assertNotNull(bytes);
@@ -60,11 +63,19 @@ class PayoutStatementPdfRendererTest {
             assertTrue(text.contains("INSTRUCTOR PAYOUT & TDS STATEMENT"));
             assertTrue(text.contains("Version v1 | Status: ISSUED (Original Issue)"));
             assertTrue(text.contains("STMT-2026-11-I7-V1"));
+            assertTrue(text.contains("2026-11 (N/A to N/A)"));
+            assertTrue(text.contains("N/A by System"));
             assertTrue(text.contains("Not configured"));
-            assertTrue(text.contains("20%"));
+            assertTrue(text.contains("0%"));
+            assertTrue(text.contains("18%"));
+            assertTrue(text.contains("Confirmed Transactions: 0"));
+            assertTrue(text.contains("Payouts Settled in Period: 0 (INR 0.00)"));
             assertTrue(text.contains("No confirmed sales transactions recorded"));
             assertTrue(text.contains("NET PAYABLE AMOUNT"));
             assertTrue(text.contains("INR 0.00"));
+            assertTrue(text.contains("SHA-256 Digest: abc123"));
+            assertTrue(text.contains("Series Key: I7-20261101_20261130"));
+            assertFalse(text.contains("Correction Reason:"));
         }
     }
 
@@ -106,11 +117,15 @@ class PayoutStatementPdfRendererTest {
         stmt.setSha256Digest("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
         stmt.setStatementSeriesKey("I7-20261101_20261130");
 
+        stmt.setCorrectionReason("UnbrokenToken" + "X".repeat(80) + "\n\t\r•end");
+        stmt.setAdjustmentAmount(new BigDecimal("-50.00"));
         List<StatementCourseLineItemDto> items = new ArrayList<>();
         for (int i = 1; i <= 55; i++) {
             String title = (i == 1)
-                    ? "Very Long Advanced Distributed Algorithms and Consensus Architecture Course " + i
-                    : "Course " + i;
+                    ? "ExactlyThirtyFourCharsCourseTitle!" // length == 34 -> no ellipsis
+                    : (i == 2
+                        ? "ExactlyThirtyFiveCharsCourseTitle!!" // length == 35 -> truncated to 31 + ...
+                        : "Course " + i);
             items.add(new StatementCourseLineItemDto(
                     i, title, i,
                     new BigDecimal("1000.00"), new BigDecimal("0.00"), new BigDecimal("1000.00"),
@@ -125,11 +140,17 @@ class PayoutStatementPdfRendererTest {
             assertTrue(doc.getNumberOfPages() >= 2, "Expected overflow rows to spill onto page 2+");
             String text = new PDFTextStripper().getText(doc);
             assertTrue(text.contains("Correction superseding statement #15"));
+            assertTrue(text.contains("*end"));
             assertTrue(text.contains("AB*****34F"));
             assertTrue(text.contains("BANK **** 6789 (INR  Fee)"));
-            assertTrue(text.contains("+INR 250.00"));
-            assertTrue(text.contains("Very Long Advanced Distributed"));
-            assertTrue(text.contains("..."));
+            assertTrue(text.contains("INR -50.00"));
+            assertFalse(text.contains("+INR -50.00"));
+            assertTrue(text.contains("2026-11-01 to 2026-11-30"));
+            assertTrue(text.contains("2026-12-01 10:30 by Finance Admin"));
+            assertTrue(text.contains("ExactlyThirtyFourCharsCourseTitle!"));
+            assertTrue(text.contains("ExactlyThirtyFiveCharsCourseTit..."));
+            assertTrue(text.contains("1000.00"));
+            assertTrue(text.contains("720.00"));
             assertTrue(text.contains("Course 55"));
             assertTrue(text.contains("INR 35530.00"));
         }
