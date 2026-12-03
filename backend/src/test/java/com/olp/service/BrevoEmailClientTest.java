@@ -66,7 +66,7 @@ class BrevoEmailClientTest {
                 .thenReturn(ResponseEntity.ok("{\"messageId\":\"1\"}"));
 
         configured.sendHtml("to@olp.com", "  ", "Hello", "<b>Body</b>");
-        verify(rt).postForEntity(eq("https://api.brevo.com/v3/smtp/email"), argThat((HttpEntity> req) ->
+        verify(rt).postForEntity(eq("https://api.brevo.com/v3/smtp/email"), argThat((HttpEntity<Map<String, Object>> req) ->
                 "api-key-123".equals(req.getHeaders().getFirst("api-key"))
                         && MediaType.APPLICATION_JSON.equals(req.getHeaders().getContentType())
                         && "Hello".equals(req.getBody().get("subject"))
