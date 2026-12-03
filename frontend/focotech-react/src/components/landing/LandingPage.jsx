@@ -30,7 +30,7 @@ function useCatalog(search) {
   return { ...state, reload: () => setTick((x) => x + 1) };
 }
 
-export default function LandingPage({ isAuthenticated, user, onSignIn, onSignUp, onDashboard, onLogout, onOpenCourse }) {
+export default function LandingPage({ isAuthenticated, user, onSignIn, onSignUp, onTeach, onDashboard, onLogout, onOpenCourse }) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const all = useCatalog('');
@@ -52,6 +52,7 @@ export default function LandingPage({ isAuthenticated, user, onSignIn, onSignUp,
           <button type="button" onClick={() => jump('lp-how')}>How it works</button>
           <button type="button" onClick={() => jump('lp-teach')}>Teach</button>
           <button type="button" onClick={() => jump('lp-verify')}>Verify a certificate</button>
+          {menu && !isAuthenticated && <button type="button" onClick={onSignIn}>Sign in</button>}
         </nav>
         <div className="lp-actions">
           {isAuthenticated ? (
@@ -101,7 +102,7 @@ export default function LandingPage({ isAuthenticated, user, onSignIn, onSignUp,
           <h2 id="lp-teach-title" className="lp-teach-title">Teach<br />what you<br />know.</h2>
           <div className="lp-teach-side">
             <p>Build a course, send it for review, then watch who is learning, where they get stuck and what you have earned.</p>
-            <button type="button" className="lp-btn lp-btn-yellow lp-btn-lg" onClick={isAuthenticated ? onDashboard : onSignUp}>{isAuthenticated && user?.role === 'instructor' ? 'Open teaching' : 'Apply to teach'}</button>
+            <button type="button" className="lp-btn lp-btn-yellow lp-btn-lg" onClick={isAuthenticated ? onDashboard : onTeach}>{isAuthenticated && user?.role === 'instructor' ? 'Open teaching' : 'Apply to teach'}</button>
           </div>
           <ul className="lp-bento" aria-label="What instructors get">
             <li className="lp-tile lp-tile-build"><b>Curriculum builder</b><span>Modules, sections and lessons. Schedule releases, attach materials, reorder anything.</span><TreeArt /></li>
@@ -221,7 +222,7 @@ const TreeArt = () => (
 const BarsArt = () => <span className="lp-barsart" aria-hidden="true">{[38, 52, 46, 70, 64, 88, 100].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}</span>;
 
 function Verify() {
-  const [code, setCode] = useState(''); const [state, setState] = useState({ status: 'idle' });
+  const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('code') || ''); const [state, setState] = useState({ status: 'idle' });
   const check = async (e) => {
     e.preventDefault();
     const c = code.trim().toUpperCase();
@@ -230,6 +231,11 @@ function Verify() {
     try { const r = await api.get(`/certificates/verify/${encodeURIComponent(c)}`); setState({ status: r.data?.valid === false ? 'revoked' : 'valid', cert: r.data, code: c }); }
     catch (err) { setState({ status: err.response?.status === 404 ? 'notfound' : 'error' }); }
   };
+  useEffect(() => {
+    if (window.location.pathname === '/certificates/verify') {
+      document.getElementById('lp-verify')?.scrollIntoView();
+    }
+  }, []);
   const cert = state.cert; const ok = state.status === 'valid';
   const when = useMemo(() => (cert?.issuedAt || cert?.issueDate ? new Date(cert.issuedAt || cert.issueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : null), [cert]);
   const msg = {
