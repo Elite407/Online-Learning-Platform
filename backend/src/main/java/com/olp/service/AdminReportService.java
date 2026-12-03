@@ -50,7 +50,7 @@ public class AdminReportService {
 
     public record GeneratedReport(byte[] bytes, String contentType, String fileName) {}
 
-    @Transactional(readOnly = true)
+    @Transactional
     public GeneratedReport exportPlatformReport(User admin, String format) {
         String normalizedFormat = (format != null && !format.isBlank())
                 ? format.trim().toUpperCase(Locale.ROOT)

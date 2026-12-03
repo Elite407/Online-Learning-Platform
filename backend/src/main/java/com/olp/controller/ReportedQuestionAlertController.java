@@ -35,7 +35,7 @@ public class ReportedQuestionAlertController {
      * Student reports an assessment question with reason, optional explanation and attemptId (FR-I35, FR-S41).
      */
     @PostMapping("/api/student/assessments/{assessmentType}/{assessmentId}/questions/{questionId}/report")
-    @PreAuthorize("hasAnyRole('STUDENT', 'INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('student', 'instructor', 'admin', 'STUDENT', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<ReportedQuestionInboxResponse> reportQuestion(
             @PathVariable AssessmentType assessmentType,
             @PathVariable Integer assessmentId,
@@ -52,7 +52,7 @@ public class ReportedQuestionAlertController {
      * Retrieve reported questions inbox for instructor with optional course and status filters (FR-I35, Step 52).
      */
     @GetMapping("/api/instructor/reported-questions/inbox")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<List<ReportedQuestionInboxResponse>> getInstructorInbox(
             @RequestParam(required = false) Integer courseId,
             @RequestParam(required = false) ReportedQuestionStatus status,
@@ -66,7 +66,7 @@ public class ReportedQuestionAlertController {
      * Trigger SLA escalation check for overdue unresolved reports reaching administration (FR-I35, FR-A15).
      */
     @PostMapping("/api/instructor/reported-questions/escalate-unresolved")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<Map<String, Object>> escalateUnresolvedReports(Authentication authentication) {
         alertService.resolveUser(authentication);
         int escalatedCount = alertService.escalateUnresolvedReports();

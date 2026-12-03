@@ -97,7 +97,16 @@ function CheckoutContent({ course, onClose, onSuccess }) {
 
   const dialogRef = useModalAccessibility(true, () => { if (!loadingOrder && status !== 'processing') { if (status === 'success') handleDismissSuccess(); else handleCloseCheckout(); } });
 
-  // Load wallet balance & create order on modal open
+  // Wallet display must not delay order creation; reservations are calculated by the server.
+  useEffect(() => {
+    let live = true;
+    paymentAPI.getWallet().then(({ data }) => {
+      if (live && data?.balance !== undefined) setWalletBalance(Number(data.balance));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [safeCourseId, useWallet, appliedCoupon]);
+
+  // Create order on modal open
   useEffect(() => {
     // Cancel the queued request if React replays this effect before checkout opens.
     const start = setTimeout(initCheckout, 0);
@@ -140,16 +149,6 @@ function CheckoutContent({ course, onClose, onSuccess }) {
         return;
       }
       setStatus('idle');
-      // 1. Fetch Student Wallet Balance
-      try {
-        const walletRes = await paymentAPI.getWallet();
-        if (walletRes.data?.balance !== undefined) {
-          setWalletBalance(Number(walletRes.data.balance));
-        }
-      } catch (wErr) {
-        console.warn('Wallet fetch notice:', wErr);
-      }
-
       // 2. Create Payment Order with Coupon & Wallet
       const res = await paymentAPI.createOrder(
         safeCourseId,
@@ -179,13 +178,10 @@ function CheckoutContent({ course, onClose, onSuccess }) {
         return;
       }
 
-      // 3. Fetch Dynamic NPCI UPI QR Code from backend
-      try {
-        const qrRes = await paymentAPI.getUpiQr(order.orderId);
-        setQrCodeData(qrRes.data);
-      } catch (qrErr) {
-        console.warn('QR Code generation notice:', qrErr);
-      }
+      // QR generation must not block card or bank checkout readiness.
+      paymentAPI.getUpiQr(order.orderId).then(({ data }) => {
+        if (pendingOrder.current === order.orderId) setQrCodeData(data);
+      }).catch(() => {});
 
       setLoadingOrder(false);
     } catch (err) {
@@ -241,7 +237,6 @@ function CheckoutContent({ course, onClose, onSuccess }) {
 
     try {
       await acceptPolicy();
-      await new Promise((r) => setTimeout(r, 700));
 
       const paymentId = 'pay_' + Math.random().toString(36).substring(2, 11) + Date.now().toString(36);
       let methodLabel = 'Card';
@@ -288,7 +283,6 @@ function CheckoutContent({ course, onClose, onSuccess }) {
 
     try {
       await acceptPolicy();
-      await new Promise((r) => setTimeout(r, 700));
       setStepMessage('Payment confirmed! Enrolling student into database & generating invoice...');
       const res = await paymentAPI.simulatePay(orderData.orderId);
 
@@ -311,7 +305,6 @@ function CheckoutContent({ course, onClose, onSuccess }) {
     setStepMessage('Simulating payment cancellation / decline...');
 
     try {
-      await new Promise((r) => setTimeout(r, 600));
       await paymentAPI.failPayment(orderData.orderId);
       setStatus('failed');
       setErrorMessage('Payment failed or was cancelled. No charges were made, and the course remains unenrolled.');
@@ -329,9 +322,7 @@ function CheckoutContent({ course, onClose, onSuccess }) {
 
     try {
       await acceptPolicy();
-      await new Promise((r) => setTimeout(r, 600));
       setStepMessage('Preparing demo provider session...');
-      await new Promise((r) => setTimeout(r, 500));
 
       let orderIdToConfirm = orderData?.orderId;
       if (!orderIdToConfirm) {

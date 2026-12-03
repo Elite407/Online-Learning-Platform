@@ -94,11 +94,22 @@ public class FileStorageService {
         }
 
         // Verify image integrity by parsing image stream (rejects disguised executable
-        // binaries)
+        // binaries). Standard JDK ImageIO does not include a WebP decoder, so validate
+        // WebP files via their RIFF....WEBP magic header.
         try (InputStream is = file.getInputStream()) {
-            BufferedImage image = ImageIO.read(is);
-            if (image == null) {
-                throw new IllegalArgumentException("Uploaded file is not a valid decodable image");
+            if ("webp".equals(extension) || "image/webp".equalsIgnoreCase(contentType)) {
+                byte[] header = is.readNBytes(12);
+                boolean validWebp = header.length == 12
+                        && header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F'
+                        && header[8] == 'W' && header[9] == 'E' && header[10] == 'B' && header[11] == 'P';
+                if (!validWebp) {
+                    throw new IllegalArgumentException("Uploaded file is not a valid WebP image");
+                }
+            } else {
+                BufferedImage image = ImageIO.read(is);
+                if (image == null) {
+                    throw new IllegalArgumentException("Uploaded file is not a valid decodable image");
+                }
             }
         } catch (IOException ex) {
             throw new IllegalArgumentException("Failed to read image content: " + ex.getMessage());
