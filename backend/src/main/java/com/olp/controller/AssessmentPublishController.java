@@ -30,7 +30,7 @@ public class AssessmentPublishController {
      * Get result publication state and grading progress for an assessment.
      */
     @GetMapping("/{assessmentType}/{assessmentId}/results/status")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<AssessmentPublishStatusResponse> getPublishStatus(
             @PathVariable String assessmentType,
             @PathVariable Integer assessmentId,
@@ -46,7 +46,7 @@ public class AssessmentPublishController {
      * Requires explicit confirmation if ungraded items remain.
      */
     @PostMapping("/{assessmentType}/{assessmentId}/results/publish")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<AssessmentPublishStatusResponse> publishResults(
             @PathVariable String assessmentType,
             @PathVariable Integer assessmentId,
@@ -62,7 +62,7 @@ public class AssessmentPublishController {
      * Withhold assessment results from students.
      */
     @PostMapping("/{assessmentType}/{assessmentId}/results/withhold")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<AssessmentPublishStatusResponse> withholdResults(
             @PathVariable String assessmentType,
             @PathVariable Integer assessmentId,

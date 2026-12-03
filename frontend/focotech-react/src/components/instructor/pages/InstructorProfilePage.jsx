@@ -22,7 +22,7 @@ export default function InstructorProfilePage() {
             {profile.loading && !profile.data ? <Panel><Loading rows={5} /></Panel> : <ProfileForm profile={profile.data} onSaved={profile.reload} />}
           </div>
           <div className="sp-stack">
-            <PictureCard profile={profile.data} />
+            <PictureCard profile={profile.data} onUploaded={profile.reload} />
             <Credentials />
           </div>
         </div>
@@ -61,13 +61,13 @@ function ProfileForm({ profile, onSaved }) {
   );
 }
 
-function PictureCard({ profile }) {
+function PictureCard({ profile, onUploaded }) {
   const toast = useToast();
   const [url, setUrl] = useState(null); const [busy, setBusy] = useState(false); const [v, setV] = useState(0);
   const input = useRef(null);
   useEffect(() => {
     let alive = true; let made = null;
-    if (!profile?.profilePictureUrl) { setUrl(null); return undefined; }
+    if (!profile?.profilePictureUrl && v === 0) { setUrl(null); return undefined; }
     insAPI.pictureBlob().then((res) => { if (!alive) return; made = URL.createObjectURL(res.data); setUrl(made); }).catch(() => alive && setUrl(null));
     return () => { alive = false; if (made) URL.revokeObjectURL(made); };
   }, [profile?.profilePictureUrl, v]);
@@ -76,7 +76,7 @@ function PictureCard({ profile }) {
     if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) { toast('Choose a PNG, JPG or WebP image.', 'error'); return; }
     if (file.size > 2 * 1024 * 1024) { toast('Images must be 2 MB or smaller.', 'error'); return; }
     setBusy(true);
-    try { await insAPI.uploadPicture(file); setV(v + 1); toast('Profile picture updated.'); }
+    try { await insAPI.uploadPicture(file); setV((n) => n + 1); onUploaded?.(); toast('Profile picture updated.'); }
     catch (e) { toast(errorText(e, 'The picture could not be uploaded.'), 'error'); } finally { setBusy(false); if (input.current) input.current.value = ''; }
   };
   return (
