@@ -19,7 +19,10 @@ export function CoursePicker({ value, onChange, allowAll = false, label = 'Cours
 
 export function setQueryCourse(page, tab, courseId) {
   const target = `#dashboard/${page}${tab ? `/${tab}` : ''}${courseId ? `?course=${courseId}` : ''}`;
-  if (window.location.hash !== target) window.history.replaceState(null, '', target);
+  if (window.location.hash !== target) {
+    window.history.replaceState(null, '', target);
+    window.dispatchEvent(new Event('hashchange'));
+  }
 }
 
 // Confirmation dialog for destructive actions (no window.confirm).
