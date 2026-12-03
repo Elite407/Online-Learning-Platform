@@ -398,4 +398,100 @@ class StudentAiLearningServiceTest {
         assertEquals("BFS uses a queue",
                 aiLearningService.askAssistantWithPdf(student, 50, "Why stack?", null, 77, null).getAnswer());
     }
+
+    @Test
+    void testFallbackConstructorNullValidationOwnershipGuardsAndContextVariants() throws Exception {
+        // 8-arg constructor without LLM orchestration exercises deterministic fallback branches
+        StudentAiLearningService noLlm = new StudentAiLearningService(
+                courseRepository, enrollmentRepository, lectureRepository, lectureMaterialRepository,
+                questionRepository, quizAttemptAnswerRepository, examAttemptRepository, aiLearningQueryRepository
+        );
+
+        assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> noLlm.askAssistant(null, new AiAskRequest(50, "Q", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> noLlm.askAssistant(student, new AiAskRequest(null, "Q", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> noLlm.askAssistant(student, new AiAskRequest(50, " ", null, null)));
+        assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> noLlm.generateSummary(null, new AiSummaryRequest(50, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> noLlm.generateSummary(student, new AiSummaryRequest(null, null, null)));
+        assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> noLlm.getQuestionExplanation(null, 1, null));
+        assertThrows(IllegalArgumentException.class, () -> noLlm.getQuestionExplanation(student, null, null));
+        assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> noLlm.identifyWeakTopics(null, 50));
+        assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> noLlm.recommendLearningResources(null, 50));
+        assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> noLlm.askAssistantWithPdf(null, 50, "Q", null, null, null));
+        assertThrows(IllegalArgumentException.class, () -> noLlm.askAssistantWithPdf(student, null, "Q", null, null, null));
+
+        when(courseRepository.findById(999)).thenReturn(Optional.empty());
+        assertThrows(com.olp.exception.ResourceNotFoundException.class,
+                () -> noLlm.askAssistant(student, new AiAskRequest(999, "Q", null, null)));
+
+        course.setLearningOutcomes("Understand ML;Apply gradients");
+        when(courseRepository.findById(50)).thenReturn(Optional.of(course));
+        User inst = new User("Inst", "i@olp.test", "h", "instructor");
+        inst.setId(99);
+        Lecture lec = new Lecture(course, "Gradient Lecture", "https://youtu.be/abc12345678", 1);
+        lec.setId(12);
+        LectureMaterial mat = new LectureMaterial(12, "Slides", "/s.pdf", "pdf", true);
+        mat.setId(33);
+        when(lectureRepository.findByIdAndCourseId(12, 50)).thenReturn(Optional.of(lec));
+        when(lectureMaterialRepository.findByLectureIdAndDeletedAtIsNullOrderByOrderIndexAscIdAsc(12))
+                .thenReturn(List.of(mat));
+        when(lectureMaterialRepository.findByIdAndDeletedAtIsNull(33)).thenReturn(Optional.of(mat));
+        when(lectureMaterialRepository.existsByIdAndCourseId(33, 50)).thenReturn(true);
+        when(aiLearningQueryRepository.save(any(AiLearningQuery.class))).thenAnswer(inv -> {
+            AiLearningQuery q = inv.getArgument(0);
+            q.setId(555);
+            return q;
+        });
+
+        // Instructor skips enrollment check + LECTURE/MATERIAL context + null LLM fallback
+        AiAskResponse lecAsk = noLlm.askAssistant(inst, new AiAskRequest(50, "Explain", "LECTURE", 12));
+        assertEquals("Gradient Lecture", lecAsk.getContextTitle());
+        assertEquals(3, lecAsk.getSuggestedFollowUps().size());
+
+        AiAskResponse matAsk = noLlm.askAssistant(inst, new AiAskRequest(50, "Summarize slide", "MATERIAL", 33));
+        assertEquals("Slides", matAsk.getContextTitle());
+
+        AiSummaryResponse lecSum = noLlm.generateSummary(inst, new AiSummaryRequest(50, 12, null));
+        assertEquals("LECTURE", lecSum.getSourceType());
+        assertTrue(lecSum.getSummary().contains("Gradient Lecture"));
+
+        when(lectureRepository.findByIdAndCourseId(404, 50)).thenReturn(Optional.empty());
+        assertThrows(com.olp.exception.ResourceNotFoundException.class,
+                () -> noLlm.generateSummary(inst, new AiSummaryRequest(50, 404, null)));
+
+        // Strong cohort feedback branch (totalQuestions > 0 and weakTopics empty)
+        Question qTrees = new Question(); qTrees.setId(8); qTrees.setTopic("Trees");
+        when(quizAttemptAnswerRepository.findStudentAnswersByCourse(10, 50)).thenReturn(List.of(
+                new QuizAttemptAnswer(null, qTrees, "A", BigDecimal.ONE, BigDecimal.ONE, EvaluationStatus.CORRECT, null, null)
+        ));
+        WeakTopicsResponse strongRes = noLlm.identifyWeakTopics(student, 50);
+        assertTrue(strongRes.getFeedbackSummary().contains("Great job!"));
+
+        // Question explanation attempt ownership guard + null fallback fields
+        Question openQ = new Question();
+        openQ.setId(70);
+        openQ.setQuestionText("Essay Q");
+        when(questionRepository.findByIdWithDetails(70)).thenReturn(Optional.of(openQ));
+        ExamAttempt foreignAttempt = new ExamAttempt();
+        foreignAttempt.setStudent(inst);
+        when(examAttemptRepository.findById(800)).thenReturn(Optional.of(foreignAttempt));
+        assertThrows(AccessDeniedException.class, () -> noLlm.getQuestionExplanation(student, 70, 800));
+
+        QuestionExplanationResponse openExp = noLlm.getQuestionExplanation(student, 70, null);
+        assertEquals("MULTIPLE_CHOICE", openExp.getQuestionType());
+        assertEquals("General", openExp.getTopic());
+        assertEquals("See rubric", openExp.getCorrectAnswer());
+
+        // askAssistantWithPdf fallback (first lecture resolved) + IOException handling on bad file
+        when(lectureRepository.findByCourseIdOrderByOrderIndexAsc(50)).thenReturn(List.of(lec));
+        RagAskResponse noLlmRag = noLlm.askAssistantWithPdf(inst, 50, "Explain?", null, null, null);
+        assertEquals("DETERMINISTIC_FALLBACK", noLlmRag.getMode());
+        assertEquals("Gradient Lecture", noLlmRag.getContextTitle());
+
+        org.springframework.web.multipart.MultipartFile brokenFile = mock(org.springframework.web.multipart.MultipartFile.class);
+        when(brokenFile.isEmpty()).thenReturn(false);
+        when(brokenFile.getOriginalFilename()).thenReturn("bad.pdf");
+        when(brokenFile.getBytes()).thenThrow(new java.io.IOException("corrupt"));
+        assertThrows(IllegalArgumentException.class,
+                () -> noLlm.askAssistantWithPdf(inst, 50, "Read?", null, null, brokenFile));
+    }
 }

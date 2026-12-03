@@ -231,4 +231,84 @@ class InstructorEarningsSummaryServiceTest {
         assertEquals(1, page.get("totalPages"));
         assertEquals(1, ((List<?>) page.get("transactions")).size());
     }
+
+    @Test
+    void exactMathRefundStatusVariantsPayoutStatesDayMonthGroupingAndErrorPaths() {
+        when(userRepository.findByEmail("missing@olp.test")).thenReturn(Optional.empty());
+        assertThrows(InvalidCredentialsException.class,
+                () -> service.resolveUser(new UsernamePasswordAuthenticationToken("missing@olp.test", null, List.of())));
+
+        // Empty course list for instructor -> early return
+        when(courseRepository.findByInstructorIdOrderByIdAsc(7)).thenReturn(List.of());
+        when(courseInstructorRepository.findByInstructorId(7)).thenReturn(List.of());
+        EarningsSummaryResponse noCourses = service.getEarningsSummary(instructor, null, null, null, null, null);
+        assertEquals("ALL", noCourses.getPeriod());
+        assertEquals("MONTH", noCourses.getGroupBy());
+        assertEquals("INR", noCourses.getCurrency());
+        assertEquals(0L, noCourses.getConfirmedTransactionsCount());
+
+        // Single course owned by instructor:
+        // pFullRefund: 1000 sales, refundStatus="refunded", refundAmount=null -> confirms full 1000, fee=0
+        // pRawPartial: 1000 sales, refundStatus="none", refundAmount=400 -> confirms 400 partial refund, netSales=600, fee=120 -> unpaidBalance
+        when(courseRepository.findById(10)).thenReturn(Optional.of(course1));
+        Payment pFullRefund = new Payment();
+        pFullRefund.setId(301);
+        pFullRefund.setOrderId("ORD-301");
+        pFullRefund.setCourse(course1);
+        pFullRefund.setStudent(student);
+        pFullRefund.setAmount(new BigDecimal("1000.00"));
+        pFullRefund.setRefundStatus("refunded");
+        pFullRefund.setRefundAmount(null);
+        pFullRefund.setCreatedAt(LocalDateTime.of(2026, 11, 10, 12, 0));
+
+        Payment pRawPartial = new Payment();
+        pRawPartial.setId(302);
+        pRawPartial.setOrderId("ORD-302");
+        pRawPartial.setCourse(course1);
+        pRawPartial.setStudent(student);
+        pRawPartial.setAmount(new BigDecimal("1000.00"));
+        pRawPartial.setPlatformFee(new BigDecimal("200.00")); // proportional: 200 * 600 / 1000 = 120.00
+        pRawPartial.setRefundStatus("none");
+        pRawPartial.setRefundAmount(new BigDecimal("400.00"));
+        pRawPartial.setCreatedAt(LocalDateTime.of(2026, 11, 11, 12, 0));
+
+        when(paymentRepository.findConfirmedPaymentsForEarnings(eq(java.util.Collections.singleton(10)), any(), any()))
+                .thenReturn(List.of(pFullRefund, pRawPartial));
+
+        InstructorEarning ieDelay = new InstructorEarning();
+        ieDelay.setPayment(pRawPartial);
+        ieDelay.setPayoutStatus("delayed");
+        when(instructorEarningRepository.findByCourseIdOrderByCreatedAtDesc(10)).thenReturn(List.of(ieDelay));
+        when(financialGovernanceService.withholdingRate()).thenReturn(new BigDecimal("0.10"));
+        when(financialGovernanceService.commissionTaxRate()).thenReturn(new BigDecimal("0.18"));
+        // Invalid number string in paymentPolicyService falls back cleanly to defaults
+        when(paymentPolicyService.forOrder(any())).thenReturn(Map.of("commissionRate", "NaN", "taxRate", "0.18"));
+        when(royaltyRefundService.debt(7)).thenReturn(BigDecimal.ZERO);
+
+        EarningsSummaryResponse dayRes = service.getEarningsSummary(
+                instructor, 10, "CUSTOM", "2026-11-01T00:00:00", "2026-11-30T23:59:59", "DAY");
+        // netSales=600, fee=120, baseComm=120/1.18=101.69, commTax=18.31, royalty=480, tds=48.00, taxes=66.31, net=432.00
+        assertEquals("DAY", dayRes.getGroupBy());
+        assertEquals(new BigDecimal("2000.00"), dayRes.getTotalSales());
+        assertEquals(new BigDecimal("1400.00"), dayRes.getTotalRefunds());
+        assertEquals(new BigDecimal("101.69"), dayRes.getTotalCommission());
+        assertEquals(new BigDecimal("18.31"), dayRes.getTotalCommissionTax());
+        assertEquals(new BigDecimal("48.00"), dayRes.getTotalWithholdingTax());
+        assertEquals(new BigDecimal("66.31"), dayRes.getTotalTaxes());
+        assertEquals(new BigDecimal("432.00"), dayRes.getNetEarnings());
+        assertEquals(new BigDecimal("432.00"), dayRes.getUnpaidBalanceAmount());
+        assertEquals(2L, dayRes.getRefundedTransactionsCount());
+        assertEquals(2, dayRes.getPeriodSeries().size());
+        assertEquals("2026-11-10", dayRes.getPeriodSeries().get(0).getPeriodLabel());
+        assertEquals(100.0, dayRes.getCourseBreakdowns().get(0).getShareOfTotalEarningsPercentage());
+
+        // Admin transactions page beyond bounds + loadEarningMap findAll
+        when(courseRepository.findAll()).thenReturn(List.of(course1));
+        when(instructorEarningRepository.findAll()).thenReturn(List.of(ieDelay));
+        Map<String, Object> adminBeyond = service.getEarningsTransactions(admin, null, "ALL", null, null, 3, 1);
+        assertEquals(2, adminBeyond.get("totalElements"));
+        assertTrue(((List<?>) adminBeyond.get("transactions")).isEmpty());
+        assertEquals(0, service.getEarningsSummary(admin, 10, "ALL", null, null, "MONTH")
+                .getOutstandingRefundDebt().signum());
+    }
 }

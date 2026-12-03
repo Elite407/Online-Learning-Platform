@@ -144,4 +144,69 @@ class PerformanceReportRendererTest {
             assertTrue(text.contains("Page 1 of 1"));
         }
     }
+
+    @Test
+    void renderCsvAndPdf_handlesNullSectionsBoundaryTruncationFormulaPrefixesAndWinAnsi() throws Exception {
+        PerformanceReportData minimal = new PerformanceReportData();
+        minimal.setCourseId(7);
+        minimal.setCourseTitle("Calculus =100%\u2014Intro\u20B9");
+        minimal.setGeneratedByName("Prof. \"Ada\", PhD");
+        minimal.setGeneratedAt(null);
+        minimal.setAssessmentType("QUIZ");
+        minimal.setAssessmentId(9);
+        minimal.setStartDate(java.time.LocalDateTime.of(2026, 1, 1, 0, 0));
+        minimal.setEndDate(null);
+        minimal.setPublishedOnly(true);
+        // completionSummary = null, missedTopics = null -> skipped in both CSV and PDF
+        minimal.setAssessmentSummaries(List.of(
+                new PerformanceReportRenderer.AssessmentSummaryRow(
+                        "QUIZ", 9, "+FormulaRow", 2, 45.5, 50.0, 41.0, 50.0, 100.0
+                )
+        ));
+        minimal.setStudentAttempts(List.of(
+                new PerformanceReportRenderer.StudentAttemptRow(
+                        "QUIZ", 9, "-DashTitle", 11, "@Inject\tName", "s@olp.test",
+                        1, 41.0, 50.0, 82.0, true, "GRADED", null
+                )
+        ));
+
+        assertEquals(2, minimal.totalExportedRows());
+        String csv = new String(renderer.renderCsv(minimal), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(csv.contains("METADATA,Course ID,7"));
+        assertTrue(csv.contains("METADATA,Assessment ID Filter,9"));
+        assertTrue(csv.contains("METADATA,Date Range,2026-01-01 to Present"));
+        assertTrue(csv.contains("METADATA,Published Results Only,true"));
+        assertTrue(csv.contains("\"Prof. \"\"Ada\"\", PhD\""));
+        assertTrue(csv.contains("'+FormulaRow"));
+        assertTrue(csv.contains("'-DashTitle"));
+        assertTrue(csv.contains("'@Inject\tName"));
+        assertTrue(csv.contains("45.5,50.0,41.0,50.0,100.0"));
+        assertFalse(csv.contains("COMPLETION_METRICS"));
+        assertFalse(csv.contains("MISSED_TOPICS"));
+
+        // EndDate set, startDate null + zero enrolled completion summary
+        minimal.setStartDate(null);
+        minimal.setEndDate(java.time.LocalDateTime.of(2026, 12, 31, 23, 59));
+        minimal.setCompletionSummary(new com.olp.dto.CourseRosterSummaryResponse(7, "Sys", 0, 0, 0, 0, 0.0, 0));
+        com.olp.dto.MissedTopicsAnalyticsResponse emptyMt = new com.olp.dto.MissedTopicsAnalyticsResponse();
+        emptyMt.setCourseId(7);
+        emptyMt.setCourseTitle("Sys");
+        emptyMt.setTotalEvaluatedResponses(10L);
+        emptyMt.setOverallAccuracyPercentage(50.0);
+        emptyMt.setOverallWrongRatePercentage(50.0);
+        minimal.setMissedTopics(emptyMt);
+        String csvZero = new String(renderer.renderCsv(minimal), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(csvZero.contains("Beginning to 2026-12-31"));
+        assertTrue(csvZero.contains("COMPLETION_METRICS,0,0,0.0,0,0,0.0,0"));
+
+        byte[] pdfBytes = renderer.renderPdf(minimal);
+        try (PDDocument doc = Loader.loadPDF(pdfBytes)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Calculus =100%-IntroINR"));
+            assertTrue(text.contains("Scope: QUIZ (#9)"));
+            assertTrue(text.contains("Beginning to 2026-12-31"));
+            assertTrue(text.contains("Published Only: Yes"));
+            assertTrue(text.contains("Enrolled: 0 | Completed: 0 (0.0%)"));
+        }
+    }
 }

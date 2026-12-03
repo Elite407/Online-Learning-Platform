@@ -165,4 +165,93 @@ class PerformanceExportWorkerTest {
         assertEquals("Storage failure", failLog.getErrorMessage());
         assertNotNull(failLog.getCompletedAt());
     }
+
+    @Test
+    void executeExportJob_verifiesAccumulatorMathBoundariesDatesAndNullBranches() {
+        PerformanceExportLog log = exportLog("job-math", "PDF", "ALL");
+        log.setPublishedOnly(false);
+        log.setIncludeCompletionMetrics(false);
+        log.setIncludeMissedTopics(false);
+        log.setStartDate(LocalDateTime.of(2026, 11, 1, 0, 0));
+        log.setEndDate(LocalDateTime.of(2026, 11, 30, 23, 59));
+
+        // Quiz with exact passingMarks == obtainedMarks boundary (40.0 == 40.0 -> passed=true) + null marks/status fallbacks
+        Quiz quiz = new Quiz();
+        quiz.setId(301);
+        quiz.setTitle("Exact Boundary Quiz");
+        quiz.setTotalMarks(BigDecimal.ZERO); // <= 0 -> falls back to 100.0
+        quiz.setPassingMarks(null); // null -> 40% of 100.0 = 40.0
+
+        QuizAttempt qBoundary = new QuizAttempt();
+        qBoundary.setQuiz(quiz);
+        qBoundary.setStudent(student);
+        qBoundary.setAttemptNumber(null); // defaults to 1
+        qBoundary.setObtainedMarks(new BigDecimal("40"));
+        qBoundary.setStatus(null); // defaults to "SUBMITTED"
+
+        QuizAttempt qZero = new QuizAttempt();
+        qZero.setQuiz(quiz);
+        qZero.setStudent(student);
+        qZero.setAttemptNumber(2);
+        qZero.setObtainedMarks(null); // defaults to 0.0
+        qZero.setStatus(QuizAttemptStatus.SUBMITTED);
+
+        Exam exam = new Exam();
+        exam.setId(401);
+        exam.setTitle("Exam Metrics");
+        exam.setMaxMarks(new BigDecimal("50"));
+        exam.setPassingMarks(new BigDecimal("25"));
+        ExamAttempt eAttempt = new ExamAttempt();
+        eAttempt.setExam(exam);
+        eAttempt.setStudent(student);
+        eAttempt.setAttemptNumber(null);
+        eAttempt.setTotalMarks(BigDecimal.ZERO); // fallback to exam.maxMarks = 50
+        eAttempt.setObtainedMarks(new BigDecimal("25")); // 50.0% >= 25 passing
+        eAttempt.setStatus(null);
+
+        when(exportLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(quizAttemptRepository.findAttemptsForPerformanceExport(eq(10), isNull(), eq(false), eq(log.getStartDate()), eq(log.getEndDate())))
+                .thenReturn(List.of(qBoundary, qZero));
+        when(examAttemptRepository.findAttemptsForPerformanceExport(eq(10), isNull(), eq(false), eq(log.getStartDate()), eq(log.getEndDate())))
+                .thenReturn(List.of(eAttempt));
+
+        org.mockito.ArgumentCaptor<PerformanceReportRenderer.PerformanceReportData> dataCaptor =
+                org.mockito.ArgumentCaptor.forClass(PerformanceReportRenderer.PerformanceReportData.class);
+        when(reportRenderer.renderPdf(dataCaptor.capture())).thenReturn("pdf".getBytes());
+
+        worker.executeExportJob(log, null, 5);
+
+        PerformanceReportRenderer.PerformanceReportData captured = dataCaptor.getValue();
+        assertEquals("Instructor", captured.getGeneratedByName());
+        assertEquals(3, captured.getStudentAttempts().size());
+        assertEquals(40.0, captured.getStudentAttempts().get(0).getPercentage(), 0.01);
+        assertTrue(captured.getStudentAttempts().get(0).isPassed());
+        assertFalse(captured.getStudentAttempts().get(1).isPassed());
+        assertEquals(50.0, captured.getStudentAttempts().get(2).getPercentage(), 0.01);
+        assertTrue(captured.getStudentAttempts().get(2).isPassed());
+
+        assertEquals(2, captured.getAssessmentSummaries().size());
+        var quizSummary = captured.getAssessmentSummaries().get(0);
+        assertEquals(2, quizSummary.getAttemptCount());
+        assertEquals(20.0, quizSummary.getAverageMarks(), 0.01);
+        assertEquals(40.0, quizSummary.getHighestMarks(), 0.01);
+        assertEquals(0.0, quizSummary.getLowestMarks(), 0.01);
+        assertEquals(50.0, quizSummary.getPassRatePercentage(), 0.01);
+        assertEquals(100.0, quizSummary.getMaxMarks(), 0.01);
+
+        // Exam-only scope skips quizAttemptRepository; notification exception is swallowed cleanly
+        PerformanceExportLog examOnlyLog = exportLog("job-ex-only", "CSV", "EXAM");
+        examOnlyLog.setAssessmentId(401);
+        examOnlyLog.setIncludeCompletionMetrics(false);
+        examOnlyLog.setIncludeMissedTopics(false);
+        when(exportLogRepository.findByJobIdWithDetails("job-ex-only")).thenReturn(Optional.of(examOnlyLog));
+        when(examAttemptRepository.findAttemptsForPerformanceExport(eq(10), eq(401), eq(true), any(), any()))
+                .thenReturn(List.of(eAttempt));
+        when(reportRenderer.renderCsv(any())).thenReturn("csv".getBytes());
+        doThrow(new RuntimeException("notif failed")).when(notificationService)
+                .notify(any(), anyString(), any(com.olp.dto.NotificationPayload.class));
+
+        assertDoesNotThrow(() -> worker.processExportJobAsync("job-ex-only", 5));
+        assertEquals("COMPLETED", examOnlyLog.getStatus());
+    }
 }

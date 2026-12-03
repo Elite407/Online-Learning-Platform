@@ -185,7 +185,7 @@
                 </dependencies>
                 <configuration>
                     <targetClasses>
-                        <param>com.olp.service.*</param>
+                        <param>com.olp.*</param>
                     </targetClasses>
                     <targetTests>
                         <param>com.olp.*</param>

@@ -550,5 +550,122 @@ class ExamServiceTest {
         QuestionCorrectionPolicyResponse policyResp = examService.getCorrectionPolicy(student, 1);
         assertEquals(QuestionCorrectionPolicy.DROP_AND_RESCALE, policyResp.getPolicy());
     }
+
+    @Test
+    void testResolveUserValidationRandomizedExamBlueprintsAndCorrectionPolicyUpdate() {
+        ExamBlueprintRepository blueprintRepo = mock(ExamBlueprintRepository.class);
+        ExamRandomizationService randomService = mock(ExamRandomizationService.class);
+        ExamService richService = new ExamService(
+                examRepository, examQuestionRepository, examAttemptRepository,
+                courseRepository, courseInstructorRepository, enrollmentRepository,
+                coursePrerequisiteRepository, courseProgressService, questionRepository,
+                userRepository, eventPublisher, blueprintRepo, randomService
+        );
+        richService.setClock(Clock.fixed(baseNow.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
+
+        assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> richService.resolveUser(null));
+        assertSame(instructor, richService.resolveUser(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(instructor, null)));
+        when(userRepository.findByEmail("turing@olp.com")).thenReturn(Optional.of(instructor));
+        assertSame(instructor, richService.resolveUser(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("turing@olp.com", null)));
+        assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> richService.resolveUser(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(12345, null)));
+
+        // createExam validation checks
+        assertThrows(IllegalArgumentException.class, () -> richService.createExam(instructor, null));
+        ExamCreateRequest badReq = new ExamCreateRequest();
+        badReq.setCourseId(100);
+        badReq.setTitle(" ");
+        assertThrows(IllegalArgumentException.class, () -> richService.createExam(instructor, badReq));
+        badReq.setTitle("Midterm");
+        badReq.setStartWindow(baseNow.plusHours(2));
+        badReq.setEndWindow(baseNow.plusHours(1));
+        assertThrows(IllegalArgumentException.class, () -> richService.createExam(instructor, badReq));
+
+        // createExam with blueprints + randomization
+        when(courseRepository.findById(100)).thenReturn(Optional.of(course));
+        when(examRepository.save(any(Exam.class))).thenAnswer(inv -> {
+            Exam e = inv.getArgument(0);
+            e.setId(77);
+            return e;
+        });
+        ExamBlueprintItemDto bpDto = new ExamBlueprintItemDto(null, "Graphs", "HARD", 2, BigDecimal.TEN, 1);
+        ExamCreateRequest randCreate = new ExamCreateRequest();
+        randCreate.setCourseId(100);
+        randCreate.setTitle("Randomized Exam");
+        randCreate.setStartWindow(baseNow.minusHours(1));
+        randCreate.setEndWindow(baseNow.plusHours(3));
+        randCreate.setDurationMinutes(60);
+        randCreate.setIsRandomized(true);
+        randCreate.setRandomSeed(99L);
+        randCreate.setTotalSets(3);
+        randCreate.setQuestionCorrectionPolicy(QuestionCorrectionPolicy.AWARD_FULL_MARKS);
+        randCreate.setBlueprints(List.of(bpDto));
+
+        ExamBlueprint savedBp = new ExamBlueprint(standardExam, "Graphs", "HARD", 2, BigDecimal.TEN, 1);
+        when(blueprintRepo.findByExamIdOrderByOrderIndexAsc(77)).thenReturn(List.of(savedBp));
+
+        ExamResponse createdResp = richService.createExam(instructor, randCreate);
+        assertEquals(77, createdResp.getId());
+        assertTrue(createdResp.getIsRandomized());
+        assertEquals(3, createdResp.getTotalSets());
+        assertEquals(1, createdResp.getBlueprints().size());
+        verify(blueprintRepo).save(any(ExamBlueprint.class));
+
+        // startExam randomized with blueprint & expired active attempt cleanup
+        Exam randExam = new Exam(course, instructor, "Randomized Exam", null, null,
+                baseNow.minusHours(1), baseNow.plusHours(3), 60, "UTC",
+                new BigDecimal("100"), new BigDecimal("40"), 2, BigDecimal.ZERO, false, true, "PUBLISHED");
+        randExam.setId(77);
+        randExam.setIsRandomized(true);
+        randExam.setRandomSeed(99L);
+        randExam.setTotalSets(3);
+
+        ExamAttempt expiredAttempt = new ExamAttempt(randExam, student, 1, baseNow.minusHours(3), baseNow.minusHours(2));
+        expiredAttempt.setId(500);
+        expiredAttempt.setStatus("IN_PROGRESS");
+
+        when(examRepository.findById(77)).thenReturn(Optional.of(randExam));
+        when(examAttemptRepository.findActiveAttempts(77, 20)).thenReturn(List.of(expiredAttempt));
+        when(enrollmentRepository.existsByStudentIdAndCourseId(20, 100)).thenReturn(true);
+        when(examAttemptRepository.countByExamIdAndStudentId(77, 20)).thenReturn(1L);
+
+        ExamQuestionItemDto eqItem = new ExamQuestionItemDto(10, 101, "Q1", "MULTIPLE_CHOICE", "[\"A\",\"B\"]", BigDecimal.TEN, 1);
+        ExamSetVariantDto variantDto = new ExamSetVariantDto();
+        variantDto.setQuestions(List.of(eqItem));
+        when(randomService.generateSingleSet(eq(randExam), eq(List.of(savedBp)), anyString(), anyLong()))
+                .thenReturn(variantDto);
+        when(randomService.shuffleOptions(eq("[\"A\",\"B\"]"), anyLong()))
+                .thenReturn(new ExamRandomizationService.ShuffledOptionsResult("[\"B\",\"A\"]", List.of(1, 0)));
+        when(examAttemptRepository.save(any(ExamAttempt.class))).thenAnswer(inv -> {
+            ExamAttempt a = inv.getArgument(0);
+            if (a.getId() == null) a.setId(501);
+            return a;
+        });
+
+        ExamStartResponse startRand = richService.startExam(student, 77);
+        assertEquals(501, startRand.getAttemptId());
+        assertEquals("EXPIRED", expiredAttempt.getStatus());
+        assertNotNull(startRand.getSetLabel());
+        assertEquals("[\"B\",\"A\"]", startRand.getQuestions().get(0).getOptionsJson());
+
+        // updateCorrectionPolicy branches: null guard, locked same-policy allowed, locked diff-policy conflict, unlocked update
+        assertThrows(IllegalArgumentException.class, () -> richService.updateCorrectionPolicy(instructor, 77, null));
+        randExam.setQuestionCorrectionPolicy(QuestionCorrectionPolicy.AWARD_FULL_MARKS);
+        when(examAttemptRepository.countByExamId(77)).thenReturn(1L);
+        QuestionCorrectionPolicyResponse lockedSame = richService.updateCorrectionPolicy(
+                instructor, 77, new QuestionCorrectionPolicyRequest(QuestionCorrectionPolicy.AWARD_FULL_MARKS));
+        assertTrue(lockedSame.getIsLocked());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> richService.updateCorrectionPolicy(
+                instructor, 77, new QuestionCorrectionPolicyRequest(QuestionCorrectionPolicy.DROP_AND_RESCALE)));
+
+        when(examAttemptRepository.countByExamId(77)).thenReturn(0L);
+        QuestionCorrectionPolicyResponse unlocked = richService.updateCorrectionPolicy(
+                instructor, 77, new QuestionCorrectionPolicyRequest(QuestionCorrectionPolicy.DROP_AND_RESCALE));
+        assertFalse(unlocked.getIsLocked());
+        assertEquals(QuestionCorrectionPolicy.DROP_AND_RESCALE, unlocked.getPolicy());
+        assertEquals(QuestionCorrectionPolicy.DROP_AND_RESCALE, richService.getCorrectionPolicyForCorrection(77));
+    }
 }
 

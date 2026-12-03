@@ -115,4 +115,122 @@ class AdminModerationServiceTest {
         verify(reviewRepository).save(review);
         verify(notificationService).notify(eq(student), eq("CONTENT_MODERATION"), any(NotificationPayload.class));
     }
+
+    @Test
+    void moderationQueueDetailsValidationEditCourseDiscussionAndDismiss() {
+        // Validation guards
+        assertThrows(IllegalArgumentException.class, () -> service.reportContent(null, new ContentReportRequest()));
+        assertThrows(IllegalArgumentException.class, () -> service.reportContent(reporter, null));
+
+        ContentReportRequest badType = new ContentReportRequest();
+        badType.setTargetType("UNKNOWN");
+        badType.setTargetId(1);
+        badType.setReason("Spam");
+        assertThrows(IllegalArgumentException.class, () -> service.reportContent(reporter, badType));
+
+        ContentReportRequest badSev = new ContentReportRequest();
+        badSev.setTargetType("COURSE");
+        badSev.setTargetId(10);
+        badSev.setReason("Bad");
+        badSev.setSeverity("EXTREME");
+        assertThrows(IllegalArgumentException.class, () -> service.reportContent(reporter, badSev));
+
+        // Report course + default MEDIUM severity
+        Course course = new Course(student, "CS101", "Original desc", CourseStatus.PUBLISHED);
+        course.setId(10);
+        when(courseRepository.findById(10)).thenReturn(Optional.of(course));
+        when(reportRepository.save(any(ContentReport.class))).thenAnswer(inv -> {
+            ContentReport r = inv.getArgument(0);
+            r.setId(201);
+            return r;
+        });
+
+        ContentReportRequest courseReq = new ContentReportRequest();
+        courseReq.setTargetType("course");
+        courseReq.setTargetId(10);
+        courseReq.setReason("Misleading title");
+        ContentReportResponse courseRep = service.reportContent(reporter, courseReq);
+        assertEquals("MEDIUM", courseRep.getSeverity());
+        assertEquals(2, courseRep.getSeverityRank());
+        assertEquals("CS101", courseRep.getContentPreview());
+
+        // Report discussion & review + CRITICAL rank=4
+        CourseDiscussion disc = new CourseDiscussion();
+        disc.setId(30);
+        disc.setTitle("Thread Title");
+        disc.setContent("Thread Body");
+        disc.setStudent(student);
+        when(discussionRepository.findById(30)).thenReturn(Optional.of(disc));
+        ContentReportRequest discReq = new ContentReportRequest();
+        discReq.setTargetType("DISCUSSION");
+        discReq.setTargetId(30);
+        discReq.setReason("Abuse");
+        discReq.setSeverity("CRITICAL");
+        ContentReportResponse discRep = service.reportContent(reporter, discReq);
+        assertEquals(4, discRep.getSeverityRank());
+
+        // getModerationQueue defaults status=PENDING + getReportDetails
+        ContentReport rCourse = new ContentReport("COURSE", 10, student, reporter, "Issue", "LOW", 1);
+        rCourse.setId(202);
+        when(reportRepository.findQueuePrioritized("PENDING", null, null)).thenReturn(List.of(rCourse));
+        List<ContentReportResponse> q = service.getModerationQueue("  ", "", null);
+        assertEquals(1, q.size());
+        assertEquals("LOW", q.get(0).getSeverity());
+
+        when(reportRepository.findById(202)).thenReturn(Optional.of(rCourse));
+        assertEquals(202, service.getReportDetails(202).getId());
+        when(reportRepository.findById(999)).thenReturn(Optional.empty());
+        assertThrows(com.olp.exception.ResourceNotFoundException.class, () -> service.getReportDetails(999));
+
+        // moderateContent validation & DISMISS does not notify author
+        assertThrows(IllegalArgumentException.class, () -> service.moderateContent(admin, 202, null));
+        ModerationActionRequest badAct = new ModerationActionRequest();
+        badAct.setAction("NUKE");
+        assertThrows(IllegalArgumentException.class, () -> service.moderateContent(admin, 202, badAct));
+
+        ModerationActionRequest emptyEdit = new ModerationActionRequest();
+        emptyEdit.setAction("EDIT");
+        assertThrows(IllegalArgumentException.class, () -> service.moderateContent(admin, 202, emptyEdit));
+
+        ModerationActionRequest dismiss = new ModerationActionRequest();
+        dismiss.setAction("DISMISS");
+        when(reportRepository.save(any(ContentReport.class))).thenAnswer(inv -> inv.getArgument(0));
+        ContentReportResponse disRes = service.moderateContent(admin, 202, dismiss);
+        assertEquals("DISMISSED", disRes.getStatus());
+        assertEquals("Policy compliance moderation", disRes.getModeratorNotes());
+        verify(notificationService, never()).notify(any(), eq("CONTENT_MODERATION"), any(com.olp.dto.NotificationPayload.class));
+
+        // EDIT COURSE & REMOVE COURSE & EDIT/REMOVE DISCUSSION
+        ModerationActionRequest editCourse = new ModerationActionRequest();
+        editCourse.setAction("EDIT");
+        editCourse.setReason("Sanitize title");
+        editCourse.setEditedTitle("CS101 Clean");
+        editCourse.setEditedContent("Clean desc");
+        service.moderateContent(admin, 202, editCourse);
+        assertEquals("CS101 Clean", course.getTitle());
+        assertEquals("Clean desc", course.getDescription());
+
+        ModerationActionRequest removeCourse = new ModerationActionRequest();
+        removeCourse.setAction("REMOVE");
+        removeCourse.setReason("Plagiarism");
+        service.moderateContent(admin, 202, removeCourse);
+        assertEquals(CourseStatus.DRAFT, course.getStatus());
+        assertEquals("Moderation removal: Plagiarism", course.getRejectionReason());
+
+        ContentReport rDisc = new ContentReport("DISCUSSION", 30, student, reporter, "Spam", "HIGH", 3);
+        rDisc.setId(203);
+        when(reportRepository.findById(203)).thenReturn(Optional.of(rDisc));
+        ModerationActionRequest editDisc = new ModerationActionRequest();
+        editDisc.setAction("EDIT");
+        editDisc.setEditedTitle("Clean Thread");
+        editDisc.setEditedContent("Clean Content");
+        service.moderateContent(admin, 203, editDisc);
+        assertEquals("Clean Thread", disc.getTitle());
+        assertEquals("Clean Content", disc.getContent());
+
+        ModerationActionRequest removeDisc = new ModerationActionRequest();
+        removeDisc.setAction("REMOVE");
+        service.moderateContent(admin, 203, removeDisc);
+        verify(discussionRepository).delete(disc);
+    }
 }

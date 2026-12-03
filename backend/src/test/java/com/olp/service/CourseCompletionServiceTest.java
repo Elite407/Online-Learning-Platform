@@ -496,5 +496,63 @@ class CourseCompletionServiceTest {
             when(certificateRepository.findIssuedCertificates(eq(Set.of(100)), any(), any(), any())).thenReturn(certPage);
             assertEquals(1, service.getIssuedCertificates(owner, 100, null, null, 0, 10).getContent().size());
         }
+
+        @Test
+        void testAdminCoInstructorEmptyCoursesEvaluateByIdsAndZeroLessonsBranches() {
+            StudentProfileRepository spRepo = mock(StudentProfileRepository.class);
+            service.setStudentProfileRepository(spRepo);
+            StudentProfile prof = new StudentProfile();
+            when(spRepo.findByStudentId(10)).thenReturn(Optional.of(prof));
+
+            User admin = new User("Admin", "adm@olp.com", "h", "admin", "active");
+            admin.setId(99);
+            Certificate cert = new Certificate(course, student, "OLP-100-10-AAA");
+            cert.setId(55);
+            cert.setIssuedAt(LocalDateTime.of(2026, 11, 20, 10, 0));
+
+            when(courseRepository.findAll()).thenReturn(List.of(course));
+            when(certificateRepository.findIssuedCertificatesList(eq(Set.of(100)), any(), any())).thenReturn(List.of(cert));
+            assertEquals(1, service.getIssuedCertificatesList(admin, null, null, null).size());
+            verify(spRepo).findByStudentId(10);
+
+            // Empty target courses for co-instructor returns empty page/list without hitting certificateRepository
+            when(courseRepository.findByInstructorIdOrderByIdAsc(3)).thenReturn(List.of());
+            when(courseInstructorRepository.findByInstructorId(3)).thenReturn(List.of());
+            assertTrue(service.getIssuedCertificates(strangerInstructor, null, null, null, 0, 10).getContent().isEmpty());
+            assertTrue(service.getIssuedCertificatesList(strangerInstructor, null, null, null).isEmpty());
+
+            // Unauthorized outsider on explicit courseId
+            when(courseInstructorRepository.existsByCourseIdAndInstructorId(100, 3)).thenReturn(false);
+            assertThrows(AccessDeniedException.class,
+                    () -> service.getIssuedCertificates(strangerInstructor, 100, null, null, 0, 10));
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.getIssuedCertificates(owner, 100, "2026-12-01", "2026-11-01", 0, 10));
+
+            // Null/missing guards on evaluate(id, id), issueCertificate(id, id), getStudentEndpoints
+            assertThrows(IllegalArgumentException.class, () -> service.evaluate((Integer) null, 100));
+            assertThrows(IllegalArgumentException.class, () -> service.issueCertificate(10, (Integer) null));
+            assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> service.getStudentCompletionStatus(null, 100));
+            assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> service.getStudentCertificates(null));
+            assertThrows(com.olp.exception.InvalidCredentialsException.class, () -> service.getStudentCertificate(null, 55));
+
+            when(userRepository.findById(999)).thenReturn(Optional.empty());
+            assertThrows(ResourceNotFoundException.class, () -> service.evaluate(999, 100));
+            when(userRepository.findById(10)).thenReturn(Optional.of(student));
+            when(courseRepository.findById(888)).thenReturn(Optional.empty());
+            assertThrows(ResourceNotFoundException.class, () -> service.evaluate(10, 888));
+
+            // 0 lessons + 0 lectures -> 100.0% lesson completion + existing certificate populated in evaluate()
+            when(lessonRepository.findByCourseId(100)).thenReturn(List.of());
+            when(lectureRepository.findByCourseIdOrderByOrderIndexAsc(100)).thenReturn(List.of());
+            when(certificateRepository.findByCourseId(100)).thenReturn(List.of(cert));
+            when(enrollmentRepository.existsByStudentIdAndCourseId(10, 100)).thenReturn(true);
+            when(completionCriteriaRepository.findByCourseId(100)).thenReturn(Optional.empty());
+            when(quizRepository.findByCourseIdAndStatusOrderByCreatedAtDesc(100, QuizStatus.PUBLISHED)).thenReturn(List.of());
+            CompletionEvaluationResult evalWithCert = service.evaluate(10, 100);
+            assertTrue(evalWithCert.isCertificateIssued());
+            assertEquals("OLP-100-10-AAA", evalWithCert.getCertificateCode());
+            assertEquals(100.0, evalWithCert.getLessonCompletionPercentage());
+            assertEquals("OLP-100-10-AAA", service.issueCertificate(10, 100).getCertificateCode());
+        }
     }
 }
