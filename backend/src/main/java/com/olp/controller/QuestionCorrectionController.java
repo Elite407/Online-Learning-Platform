@@ -29,7 +29,7 @@ public class QuestionCorrectionController {
      * Enforces idempotency: calling repeatedly yields no duplicate modifications.
      */
     @PostMapping("/{reportedQuestionId}/apply-correction")
-    @PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<ApplyQuestionCorrectionResponse> applyCorrection(
             @PathVariable Integer reportedQuestionId,
             @RequestBody(required = false) ApplyQuestionCorrectionRequest request,
