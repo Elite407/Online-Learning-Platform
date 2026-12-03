@@ -212,4 +212,81 @@ class InstructorMissedTopicsServiceTest {
                 instructor, 50, null, "QUIZ", 1, null, null, true, null, null);
         assertTrue(empty.getAiSummaryFeed().getSummaryNarrative().contains("No evaluated quiz or exam responses"));
     }
+
+    @Test
+    void severityBoundariesDerivedStatusesExamOnlyScopeAdminAccessAndSingularPluralNarratives() {
+        when(userRepository.findByEmail("missing@olp.test")).thenReturn(Optional.empty());
+        assertThrows(InvalidCredentialsException.class,
+                () -> service.resolveUser(new UsernamePasswordAuthenticationToken("missing@olp.test", null)));
+
+        // Admin with non-active status bypasses ownership; co-instructor also allowed
+        User adminPending = new User("Admin", "adm@olp.test", "hash", "admin", "suspended");
+        adminPending.setId(99);
+        when(courseRepository.findById(50)).thenReturn(Optional.of(course));
+        when(examAttemptAnswerRepository.findSubmittedAnswersForAnalytics(eq(50), eq(12), eq(false), any(), any()))
+                .thenReturn(List.of());
+
+        MissedTopicsAnalyticsResponse examOnly = service.getMissedTopicsAnalytics(
+                adminPending, 50, 0, " exam ", 12, "2026-11-01T08:00:00", "2026-11-30T18:00:00", false, 0.0, 1);
+        assertEquals("EXAM", examOnly.getAssessmentType());
+        assertEquals(1, examOnly.getTopN()); // clamped min 1
+        assertEquals(0.0, examOnly.getAmbiguousAccuracyThreshold());
+        assertEquals(0.0, examOnly.getOverallAccuracyPercentage());
+        assertEquals(0.0, examOnly.getOverallWrongRatePercentage());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.getMissedTopicsAnalytics(instructor, 50, 1, "ALL", null, null, null, false, -0.5, null));
+
+        // Co-instructor authorized
+        when(courseInstructorRepository.existsByCourseIdAndInstructorId(50, 4)).thenReturn(true);
+
+        // Build 4 topics hitting exact severity boundaries + derived quiz status + exam partial credit + 2 flagged questions
+        Question qCrit = question(201, "Q Crit", "CritTopic", "t1", "4.00"); // 60% wrong (3/5 wrong)
+        Question qHigh = question(202, "Q High", "HighTopic", "t2", "4.00"); // 40% wrong (2/5 wrong) -> 1 report & <=50% wrong
+        Question qMod = question(203, "Q Mod", "ModTopic", "t3", "4.00");   // 25% wrong (1/4 wrong)
+        Question qLow = question(204, "Q Low", "LowTopic", "t4", "4.00");   // 0% wrong (0/2 wrong)
+
+        when(quizAttemptAnswerRepository.findSubmittedAnswersForAnalytics(eq(50), org.mockito.ArgumentMatchers.isNull(), eq(false), any(), any()))
+                .thenReturn(List.of(
+                        // qCrit: 2 correct, 3 wrong (via PUBLISHED derived status branches) => 60% wrong = CRITICAL, 40% acc
+                        quizAns(qCrit, EvaluationStatus.PUBLISHED, "4.0", "4.0", "ok"),
+                        quizAns(qCrit, EvaluationStatus.EVALUATED_UNPUBLISHED, "4.0", "4.0", "ok"),
+                        quizAns(qCrit, EvaluationStatus.PUBLISHED, "2.0", "4.0", "part"),
+                        quizAns(qCrit, EvaluationStatus.PUBLISHED, "0.0", "4.0", " "),
+                        quizAns(qCrit, EvaluationStatus.PUBLISHED, "0.0", "4.0", "bad"),
+                        // qHigh: 3 correct, 2 wrong => 40% wrong = HIGH, 60% acc -> with reportCount=1 (not <=50%) vs qCrit reported
+                        quizAns(qHigh, EvaluationStatus.CORRECT, "4.0", "4.0", "a"),
+                        quizAns(qHigh, EvaluationStatus.CORRECT, "4.0", "4.0", "a"),
+                        quizAns(qHigh, EvaluationStatus.CORRECT, "4.0", "4.0", "a"),
+                        quizAns(qHigh, EvaluationStatus.INCORRECT, "0.0", "4.0", "b"),
+                        // qMod: 3 correct, 1 wrong => 25% wrong = MODERATE
+                        quizAns(qMod, EvaluationStatus.CORRECT, "4.0", "4.0", "a"),
+                        quizAns(qMod, EvaluationStatus.CORRECT, "4.0", "4.0", "a"),
+                        quizAns(qMod, EvaluationStatus.CORRECT, "4.0", "4.0", "a"),
+                        quizAns(qMod, EvaluationStatus.INCORRECT, "0.0", "4.0", "b"),
+                        // qLow: 2 correct => 0% wrong = LOW
+                        quizAns(qLow, EvaluationStatus.CORRECT, "4.0", "4.0", "a"),
+                        quizAns(qLow, EvaluationStatus.CORRECT, "4.0", "4.0", "a")
+                ));
+        when(examAttemptAnswerRepository.findSubmittedAnswersForAnalytics(eq(50), org.mockito.ArgumentMatchers.isNull(), eq(false), any(), any()))
+                .thenReturn(List.of(
+                        examAns(qHigh, "1.5", "partial") // counts as partial on exam
+                ));
+        ReportedQuestion rNull = new ReportedQuestion();
+        rNull.setQuestionId(201);
+        rNull.setReportCount(null); // defaults to 1 ("1 student with 40.0%")
+        when(reportedQuestionRepository.findByCourseId(50)).thenReturn(List.of(rNull));
+
+        MissedTopicsAnalyticsResponse res = service.getMissedTopicsAnalytics(
+                outsider, 50, 10, "ALL", null, null, null, false, 45.0, 5);
+        assertEquals(4, res.getTopMissedTopics().size());
+        assertEquals("CRITICAL", res.getTopMissedTopics().get(0).getSeverity());
+        assertEquals("HIGH", res.getTopMissedTopics().get(1).getSeverity());
+        assertEquals("MODERATE", res.getTopMissedTopics().get(2).getSeverity());
+        assertEquals("LOW", res.getTopMissedTopics().get(3).getSeverity());
+        assertTrue(res.getTopMissedTopics().get(0).getTopicQuestionBankLink().contains("CritTopic"));
+        assertTrue(res.getAiSummaryFeed().getPriorityReviewTopics().containsAll(List.of("CritTopic", "HighTopic")));
+        assertFalse(res.getAiSummaryFeed().getPriorityReviewTopics().contains("ModTopic"));
+        assertTrue(res.getAiSummaryFeed().getSummaryNarrative().contains("1 question is flagged"));
+        assertTrue(res.getPossiblyAmbiguousQuestions().get(0).getAmbiguityReasons().get(1).contains("1 student with 40.0%"));
+    }
 }

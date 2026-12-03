@@ -1,0 +1,1 @@
+ALTER TABLE lecture_materials ALTER COLUMN lecture_id DROP NOT NULL;

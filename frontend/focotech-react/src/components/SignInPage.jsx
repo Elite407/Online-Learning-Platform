@@ -14,7 +14,7 @@ const GOOGLE_CLIENT_ID =
 let gsiInitialized = false;
 let gsiCallback = null;
 
-export default function SignInPage({ onNavigateHome, onNavigateDashboard, initialNotice, initialMode = 'signin' }) {
+export default function SignInPage({ onNavigateHome, onNavigateDashboard, initialNotice, initialMode = 'signin', initialRole = 'student' }) {
   const { login, register, setSession } = useAuth();
 
   const googleButton = useRef(null);
@@ -60,7 +60,7 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [fullname, setFullname] = useState('');
-  const [role, setRole] = useState('student');
+  const [role, setRole] = useState(initialRole);
   const [expertise, setExpertise] = useState('');
   const [qualification, setQualification] = useState('');
   const [rememberMe, setRememberMe] = useState(true);

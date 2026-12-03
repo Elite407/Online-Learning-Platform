@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Printer, RotateCcw } from 'lucide-react';
 import { usePortal } from '../StudentPortal';
 import { portalAPI, errorText } from '../studentApi';
@@ -36,6 +36,32 @@ export default function BillingPage({ tab }) {
   const kept = settled.filter((t) => t.status === 'success' && t.refundStatus !== 'refunded');
   const spent = kept.reduce((s, t) => s + paidTotal(t), 0);
   const pendingRefunds = list.filter((t) => ['pending', 'processing'].includes(t.refundStatus)).length + asList(reviews.data).filter((r) => r.status === 'pending').length;
+
+  // Keep decisions made in another session visible without reloading the page.
+  useEffect(() => {
+    if (current !== 'refunds') return;
+    let active = true;
+    let refreshing = false;
+    const refresh = async () => {
+      if (!active || refreshing || document.visibilityState === 'hidden') return;
+      refreshing = true;
+      try {
+        await Promise.all([tx.reload(), reviews.reload(), courses.reload()]);
+      } finally {
+        refreshing = false;
+      }
+    };
+    const timer = pendingRefunds > 0 ? window.setInterval(refresh, 15000) : null;
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      if (timer !== null) window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [current, pendingRefunds, tx.reload, reviews.reload, courses.reload]);
+
 
   return (
     <div className="sp-billing sp-stack">
@@ -125,8 +151,8 @@ function Refunds({ tx, reviews, onChanged }) {
   const transactions = asList(tx.data);
   const rev = asList(reviews.data);
   const groups = useMemo(() => [
-    { title: 'Available to request', description: 'Completed purchases without a refund. Eligibility is checked when you submit.', action: true,
-      rows: transactions.filter((t) => t.status === 'success' && (!t.refundStatus || t.refundStatus === 'none') && !rev.some((r) => r.orderId === t.orderId)) },
+    { title: 'Available to request', description: 'Paid purchases without a refund. Free purchases have no refundable balance. Eligibility is checked when you submit.', action: true,
+      rows: transactions.filter((t) => t.status === 'success' && paidTotal(t) > 0 && (!t.refundStatus || t.refundStatus === 'none') && !rev.some((r) => r.orderId === t.orderId)) },
     { title: 'In progress', description: 'Requests being processed or waiting for an administrator.',
       rows: [...transactions.filter((t) => ['pending', 'processing'].includes(t.refundStatus) && !rev.some((r) => r.orderId === t.orderId)),
         ...rev.filter((r) => r.status === 'pending').map((r) => ({ ...transactions.find((t) => t.orderId === r.orderId), orderId: r.orderId, refundStatus: 'pending_review', review: r }))] },

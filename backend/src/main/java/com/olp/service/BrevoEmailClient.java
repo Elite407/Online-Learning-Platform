@@ -1,6 +1,9 @@
 package com.olp.service;
 
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +47,18 @@ public class BrevoEmailClient {
     }
 
     public void sendHtml(String toAddress, String toName, String subject, String html) {
+        send(toAddress, toName, subject, html, List.of());
+    }
+
+    public void sendHtmlWithAttachment(String toAddress, String toName, String subject, String html,
+                                       String filename, String attachmentHtml) {
+        send(toAddress, toName, subject, html, List.of(Map.of(
+                "name", filename,
+                "content", Base64.getEncoder().encodeToString(attachmentHtml.getBytes(StandardCharsets.UTF_8)))));
+    }
+
+    private void send(String toAddress, String toName, String subject, String html,
+                      List<Map<String, String>> attachments) {
         if (!isConfigured()) {
             throw new MailDeliveryException("HTTPS email delivery is not configured.", false);
         }
@@ -51,13 +66,16 @@ public class BrevoEmailClient {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("api-key", apiKey);
-        Map<String, Object> payload = Map.of(
+        Map<String, Object> payload = new LinkedHashMap<>(Map.of(
                 "sender", Map.of("email", fromAddress, "name", fromName),
                 "to", List.of(Map.of(
                         "email", toAddress,
                         "name", toName == null || toName.isBlank() ? toAddress : toName.trim())),
                 "subject", subject,
-                "htmlContent", html);
+                "htmlContent", html));
+        if (!attachments.isEmpty()) {
+            payload.put("attachment", attachments);
+        }
         try {
             client.postForEntity(SEND_URL, new HttpEntity<>(payload, headers), String.class);
         } catch (RestClientException ex) {

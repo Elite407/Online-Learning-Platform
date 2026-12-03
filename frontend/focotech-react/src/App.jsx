@@ -17,7 +17,7 @@ export default function App() {
     }
     if (window.location.hash === '#payments') return 'payments';
     if (window.location.hash === '#signin') return 'signin';
-    if (window.location.hash === '#signup') return 'signup';
+    if (['#signup', '#signup-teach'].includes(window.location.hash)) return 'signup';
     if (/^#dashboard(?:[/?]|$)/.test(window.location.hash)) return 'dashboard';
     return 'home';
   });
@@ -29,7 +29,7 @@ export default function App() {
       if (window.location.hash === '#payments') { setCurrentPage('payments');
       } else if (window.location.hash === '#signin') {
         setCurrentPage('signin');
-      } else if (window.location.hash === '#signup') {
+      } else if (['#signup', '#signup-teach'].includes(window.location.hash)) {
         setCurrentPage('signup');
       } else if (/^#dashboard(?:[/?]|$)/.test(window.location.hash)) {
         setCurrentPage('dashboard');
@@ -75,6 +75,7 @@ export default function App() {
       <SignInPage
         key={currentPage}
         initialMode={currentPage}
+        initialRole={window.location.hash === "#signup-teach" ? "instructor" : "student"}
         onNavigateHome={() => navigateTo('home')}
         onNavigateDashboard={() => navigateTo('dashboard')}
       />
@@ -110,6 +111,7 @@ export default function App() {
         onLogout={logout}
         onSignIn={() => navigateTo('signin')}
         onSignUp={() => navigateTo('signup')}
+        onTeach={() => { window.location.hash = 'signup-teach'; }}
         onDashboard={() => navigateTo('dashboard')}
         onOpenCourse={handleOpenCourse}
       />
@@ -120,6 +122,7 @@ export default function App() {
         courseId={modalCourseId}
         isOpen={isModalOpen}
         onClose={handleCloseCourse}
+        onSignIn={() => { handleCloseCourse(); navigateTo('signin'); }}
       />
     </>
   );

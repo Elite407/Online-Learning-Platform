@@ -270,4 +270,122 @@ class InstructorGamificationServiceTest {
         service.deleteCourseChallenge(instructor, 22, 88);
         verify(challengeRepository).delete(owned);
     }
+
+    @Test
+    void boundaryLimitsCoInstructorTogglesInactiveChallengeAndValidationErrors() {
+        when(userRepository.findByEmail("none@olp.test")).thenReturn(Optional.empty());
+        assertThrows(AccessDeniedException.class,
+                () -> service.resolveUser(new UsernamePasswordAuthenticationToken("none@olp.test", null, List.of())));
+
+        when(courseRepository.findById(22)).thenReturn(Optional.of(course));
+        when(courseInstructorRepository.existsByCourseIdAndInstructorId(22, 6)).thenReturn(true);
+        when(adminLimitRepository.findAllOrderByIdDesc()).thenReturn(List.of(GamificationAdminLimit.defaults()));
+
+        // Co-instructor allowed + empty challenges list + malformed badgeCriteriaJson
+        CourseGamificationRule badJsonRule = CourseGamificationRule.defaultsForCourse(course);
+        badJsonRule.setBadgeCriteriaJson("{broken json");
+        when(ruleRepository.findByCourseId(22)).thenReturn(Optional.of(badJsonRule));
+        assertTrue(service.getCourseRules(outsider, 22).getBadgeCriteria().isEmpty());
+        when(challengeRepository.findByCourseIdOrderByStartDateDesc(22)).thenReturn(List.of());
+        assertTrue(service.listCourseChallenges(outsider, 22).isEmpty());
+
+        // Badge criteria: 26 items > 25 fails; ACTIVITY > 500 fails; POINTS > max fails
+        List<BadgeCriterionDto> tooMany = new java.util.ArrayList<>();
+        for (int i = 0; i < 26; i++) {
+            tooMany.add(new BadgeCriterionDto("B_" + i, "POINTS", 10, true));
+        }
+        CourseGamificationRulesRequest tooManyReq = new CourseGamificationRulesRequest();
+        tooManyReq.setBadgeCriteria(tooMany);
+        assertThrows(IllegalArgumentException.class, () -> service.upsertCourseRules(instructor, 22, tooManyReq));
+
+        CourseGamificationRulesRequest tooHighPts = new CourseGamificationRulesRequest();
+        tooHighPts.setBadgeCriteria(List.of(new BadgeCriterionDto("MEGA", "POINTS", 50001, true)));
+        assertThrows(IllegalArgumentException.class, () -> service.upsertCourseRules(instructor, 22, tooHighPts));
+
+        CourseGamificationRulesRequest tooHighAct = new CourseGamificationRulesRequest();
+        tooHighAct.setBadgeCriteria(List.of(new BadgeCriterionDto("QUIZ_501", "QUIZZES_PASSED", 501, true)));
+        assertThrows(IllegalArgumentException.class, () -> service.upsertCourseRules(instructor, 22, tooHighAct));
+
+        // Toggles: null payload, topLimit=101 fails, boundaries 5 & 100 succeed, forceAlias=false keeps alias=false
+        assertThrows(IllegalArgumentException.class, () -> service.updateCourseToggles(instructor, 22, null));
+        CourseGamificationTogglesRequest top101 = new CourseGamificationTogglesRequest();
+        top101.setLeaderboardTopLimit(101);
+        assertThrows(IllegalArgumentException.class, () -> service.updateCourseToggles(instructor, 22, top101));
+
+        when(ruleRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        CourseGamificationTogglesRequest minBoundary = new CourseGamificationTogglesRequest();
+        minBoundary.setLeaderboardTopLimit(5);
+        minBoundary.setLeaderboardForceAlias(false);
+        minBoundary.setLeaderboardAliasAllowed(false);
+        Map<String, Object> tMin = service.updateCourseToggles(instructor, 22, minBoundary);
+        assertEquals(5, tMin.get("leaderboardTopLimit"));
+        assertEquals(false, tMin.get("leaderboardAliasAllowed"));
+
+        // Challenge edge cases: EARN_POINTS allows >500 goal, ISO datetime, inactive bypasses limit, toggle cap check
+        assertThrows(IllegalArgumentException.class, () -> service.createCourseChallenge(instructor, 22, null));
+        when(challengeRepository.findById(404)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class, () -> service.toggleCourseChallenge(instructor, 22, 404));
+
+        CourseChallengeRequest badTarget = new CourseChallengeRequest();
+        badTarget.setTitle("Earn Big");
+        badTarget.setTargetType("UNKNOWN");
+        badTarget.setTargetCount(1);
+        badTarget.setStartDate("2026-01-01");
+        badTarget.setEndDate("2026-02-01");
+        assertThrows(IllegalArgumentException.class, () -> service.createCourseChallenge(instructor, 22, badTarget));
+
+        CourseChallengeRequest badGoal = new CourseChallengeRequest();
+        badGoal.setTitle("Bad Quiz Goal");
+        badGoal.setTargetType("PASS_QUIZZES");
+        badGoal.setTargetCount(501);
+        badGoal.setStartDate("2026-01-01");
+        badGoal.setEndDate("2026-02-01");
+        assertThrows(IllegalArgumentException.class, () -> service.createCourseChallenge(instructor, 22, badGoal));
+
+        CourseChallengeRequest badReward = new CourseChallengeRequest();
+        badReward.setTitle("Bad Reward");
+        badReward.setTargetType("EARN_POINTS");
+        badReward.setTargetCount(1000);
+        badReward.setPointsReward(-1);
+        badReward.setStartDate("2026-01-01T00:00:00");
+        badReward.setEndDate("2026-02-01T23:59:59");
+        assertThrows(IllegalArgumentException.class, () -> service.createCourseChallenge(instructor, 22, badReward));
+
+        CourseChallengeRequest badFormatDate = new CourseChallengeRequest();
+        badFormatDate.setTitle("Bad Date Format");
+        badFormatDate.setTargetType("EARN_POINTS");
+        badFormatDate.setTargetCount(1000);
+        badFormatDate.setPointsReward(100);
+        badFormatDate.setStartDate("not-a-date");
+        badFormatDate.setEndDate("2026-02-01");
+        assertThrows(IllegalArgumentException.class, () -> service.createCourseChallenge(instructor, 22, badFormatDate));
+
+        CourseChallengeRequest inactiveEarnPoints = new CourseChallengeRequest();
+        inactiveEarnPoints.setTitle("Earn 1000");
+        inactiveEarnPoints.setTargetType("EARN_POINTS");
+        inactiveEarnPoints.setTargetCount(1000);
+        inactiveEarnPoints.setPointsReward(0);
+        inactiveEarnPoints.setStartDate("2026-01-01T00:00:00");
+        inactiveEarnPoints.setEndDate("2026-02-01T23:59:59");
+        inactiveEarnPoints.setIsActive(false);
+
+        when(challengeRepository.save(any())).thenAnswer(inv -> {
+            LearningChallenge c = inv.getArgument(0);
+            c.setId(91);
+            return c;
+        });
+        when(challengeProgressRepository.countProgressByChallengeIds(List.of(91))).thenReturn(List.of());
+        CourseChallengeAdminResponse inactiveResp = service.createCourseChallenge(instructor, 22, inactiveEarnPoints);
+        assertFalse(inactiveResp.isActive());
+        assertFalse(inactiveResp.isCurrentlyRunning());
+
+        LearningChallenge dormant = new LearningChallenge(course, "Dormant", null, 50, "EARN_POINTS", 100,
+                LocalDateTime.now().minusDays(2), LocalDateTime.now().plusDays(2), false);
+        dormant.setId(92);
+        when(challengeRepository.findById(92)).thenReturn(Optional.of(dormant));
+        when(challengeRepository.countActiveByCourseId(22)).thenReturn(10L);
+        assertThrows(IllegalStateException.class, () -> service.toggleCourseChallenge(instructor, 22, 92));
+        inactiveEarnPoints.setIsActive(true);
+        assertThrows(IllegalStateException.class, () -> service.updateCourseChallenge(instructor, 22, 92, inactiveEarnPoints));
+    }
 }

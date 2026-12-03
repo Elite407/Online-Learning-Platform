@@ -257,4 +257,86 @@ class InstructorPerformanceServiceTest {
         assertEquals(50.0, report.getOverallAveragePercentage());
         assertEquals(2, report.getAssessments().size());
     }
+
+    @Test
+    void edgeCasesNotFoundNullMarksBucketBoundariesAndPaginationBounds() {
+        when(courseRepository.findById(100)).thenReturn(Optional.of(course));
+        // Wrong-course quiz, missing exam, missing student, missing enrollment guards
+        Course otherCourse = new Course(instructor, "Other", "Other", (com.olp.entity.CourseStatus) null);
+        otherCourse.setId(200);
+        Quiz foreignQuiz = quiz(99, "Foreign", "10.0", "5.0");
+        foreignQuiz.setCourse(otherCourse);
+        when(quizRepository.findById(99)).thenReturn(Optional.of(foreignQuiz));
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.getAssessmentSummary(100, "QUIZ", 99, instructor));
+        when(examRepository.findByIdAndCourseId(98, 100)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.getAssessmentSummary(100, "EXAM", 98, instructor));
+        when(userRepository.findById(999)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.getStudentAttemptsForAssessment(100, "QUIZ", 1, 999, instructor));
+        when(userRepository.findById(10)).thenReturn(Optional.of(s1));
+        when(enrollmentRepository.findByStudentIdAndCourseId(10, 100)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.getStudentCoursePerformanceReport(100, 10, instructor));
+
+        // Exact bucket boundaries: 20.0, 40.0, 60.0, 80.0, 80.1 + null marks + default maxMarks=100
+        Quiz boundaryQuiz = quiz(10, "Boundary Quiz", "0", null); // maxMarks <= 0 falls back to 100.0, passing = 50.0
+        QuizAttempt aNull = quizAttempt(101, boundaryQuiz, s1, 1, null);
+        aNull.setStatus(null);
+        aNull.setSubmittedAt(null);
+        aNull.setUpdatedAt(LocalDateTime.of(2026, 11, 15, 9, 0));
+        QuizAttempt a20 = quizAttempt(102, boundaryQuiz, s1, 2, "20.0");
+        QuizAttempt a40 = quizAttempt(103, boundaryQuiz, s1, 2, "40.0");
+        QuizAttempt a60 = quizAttempt(104, boundaryQuiz, s2, 1, "60.0");
+        QuizAttempt a80 = quizAttempt(105, boundaryQuiz, s2, 2, "80.0");
+        QuizAttempt a81 = quizAttempt(106, boundaryQuiz, s2, 3, "80.1");
+
+        when(quizRepository.findById(10)).thenReturn(Optional.of(boundaryQuiz));
+        when(quizAttemptRepository.findPublishedAttemptsByQuizId(10))
+                .thenReturn(List.of(aNull, a20, a40, a60, a80, a81));
+
+        AssessmentPerformanceSummaryDto summary = service.getAssessmentSummary(100, "QUIZ", 10, instructor);
+        assertEquals(100.0, summary.getMaxMarks());
+        assertEquals(50.0, summary.getPassingMarks());
+        assertEquals(6L, summary.getTotalPublishedAttempts());
+        assertEquals(2L, summary.getUniqueStudents());
+        assertEquals(1L, summary.getPassedStudentsCount()); // s1 best=40 < 50 (fail), s2 best=80.1 >= 50 (pass)
+        assertEquals(1L, summary.getFailedStudentsCount());
+        assertEquals(50.0, summary.getPassRatePercentage());
+        assertEquals(1L, summary.getScoreDistribution().get("0-20%"));
+        assertEquals(1L, summary.getScoreDistribution().get("21-40%"));
+        assertEquals(1L, summary.getScoreDistribution().get("41-60%"));
+        assertEquals(1L, summary.getScoreDistribution().get("61-80%"));
+        assertEquals(1L, summary.getScoreDistribution().get("81-100%"));
+
+        // Email search, negative page & size=0/200 clamping
+        PageResponse<StudentAssessmentPerformanceDto> emailFiltered =
+                service.getStudentsPerformanceForAssessment(100, "QUIZ", 10, "bob@olp", -3, 0, instructor);
+        assertEquals(0, emailFiltered.getPageNumber());
+        assertEquals(10, emailFiltered.getPageSize());
+        assertEquals(1L, emailFiltered.getTotalElements());
+        assertEquals(1, emailFiltered.getTotalPages());
+        assertTrue(emailFiltered.isLast());
+
+        PageResponse<StudentAssessmentPerformanceDto> maxSizeCapped =
+                service.getStudentsPerformanceForAssessment(100, "QUIZ", 10, "nomatch", 0, 500, instructor);
+        assertEquals(100, maxSizeCapped.getPageSize());
+        assertEquals(0L, maxSizeCapped.getTotalElements());
+        assertTrue(maxSizeCapped.isLast());
+
+        // Individual report with null fields & 0-attempt exclusion in course report
+        QuizAttempt aNullIndiv = quizAttempt(101, boundaryQuiz, s1, 1, null);
+        aNullIndiv.setAttemptNumber(null);
+        aNullIndiv.setStatus(null);
+        aNullIndiv.setSubmittedAt(null);
+        aNullIndiv.setUpdatedAt(LocalDateTime.of(2026, 11, 15, 9, 0));
+        when(quizAttemptRepository.findPublishedAttemptsByQuizIdAndStudentId(10, 10)).thenReturn(List.of(aNullIndiv));
+        StudentAssessmentPerformanceDto s1NullRep = service.getStudentAttemptsForAssessment(100, "QUIZ", 10, 10, instructor);
+        assertNull(s1NullRep.getBestMarks());
+        assertFalse(s1NullRep.isPassed());
+        assertEquals(1, s1NullRep.getAttempts().get(0).getAttemptNumber());
+        assertEquals("SUBMITTED", s1NullRep.getAttempts().get(0).getStatus());
+        assertNotNull(s1NullRep.getAttempts().get(0).getSubmittedAt());
+    }
 }

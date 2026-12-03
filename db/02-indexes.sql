@@ -387,3 +387,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_student_leaderboard_pref_global
     ON student_leaderboard_preferences (student_id) WHERE course_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_student_leaderboard_pref_course_lookup
     ON student_leaderboard_preferences (course_id, student_id);
+
+-- Issue #313: AI Token Usage & BYOK indexes
+CREATE INDEX IF NOT EXISTS idx_ai_token_usage_user_created ON ai_token_usage(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_user_api_keys_user ON ai_user_api_keys(user_id);
