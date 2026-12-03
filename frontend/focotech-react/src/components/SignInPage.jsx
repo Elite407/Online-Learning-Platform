@@ -11,6 +11,9 @@ const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
   '507577176126-kqjfjqqhsh8fc38gb8t5kpejielav77s.apps.googleusercontent.com';
 
+let gsiInitialized = false;
+let gsiCallback = null;
+
 export default function SignInPage({ onNavigateHome, onNavigateDashboard, initialNotice, initialMode = 'signin' }) {
   const { login, register, setSession } = useAuth();
 
@@ -119,14 +122,19 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
   // INITIALIZE GOOGLE IDENTITY SERVICES (OFFICIAL MODERN WEB SDK)
   // =========================================================================
   useEffect(() => {
+    gsiCallback = (response) => completeGoogleAuth(response.credential);
     const script = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
     const render = () => {
       if (!googleButton.current || !window.google?.accounts?.id) return;
       const identity = window.google.accounts.id;
-      identity.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: response => completeGoogleAuth(response.credential),
-      });
+      if (!gsiInitialized) {
+        identity.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: (response) => gsiCallback?.(response),
+        });
+        gsiInitialized = true;
+      }
+      googleButton.current.innerHTML = '';
       identity.renderButton(googleButton.current, { theme: 'outline', size: 'large', shape: 'pill', width: 360, text: isSignUp ? 'signup_with' : 'signin_with' });
     };
     script?.addEventListener('load', render);
