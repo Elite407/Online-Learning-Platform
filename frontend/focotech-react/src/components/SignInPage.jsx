@@ -11,7 +11,7 @@ const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
   '507577176126-kqjfjqqhsh8fc38gb8t5kpejielav77s.apps.googleusercontent.com';
 
-export default function SignInPage({ onNavigateHome, onNavigateDashboard, initialNotice, initialMode = 'signin' }) {
+export default function SignInPage({ onNavigateHome, onNavigateDashboard, initialNotice, initialMode = 'signin', initialRole = 'student' }) {
   const { login, register, setSession } = useAuth();
 
   const googleButton = useRef(null);
@@ -57,7 +57,7 @@ export default function SignInPage({ onNavigateHome, onNavigateDashboard, initia
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [fullname, setFullname] = useState('');
-  const [role, setRole] = useState('student');
+  const [role, setRole] = useState(initialRole);
   const [expertise, setExpertise] = useState('');
   const [qualification, setQualification] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
