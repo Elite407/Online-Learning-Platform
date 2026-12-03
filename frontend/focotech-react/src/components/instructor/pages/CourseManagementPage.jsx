@@ -44,12 +44,14 @@ export default function CourseManagementPage({ courseId, tab }) {
     );
   }
   const current = TABS.some((t) => t.id === tab) ? tab : 'details';
-  return <CourseEditor courseId={courseId} tab={current} />;
+  return <CourseEditor key={courseId} courseId={courseId} tab={current} />;
 }
 
 function CourseEditor({ courseId, tab }) {
+  const { courses } = useInstructor();
   const course = useAsync(() => insAPI.course(courseId), [courseId]);
   const c = course.data;
+  const refreshCourse = () => { course.reload(); courses.reload(); };
   return (
     <>
       <div className="sp-page-head">
@@ -66,11 +68,11 @@ function CourseEditor({ courseId, tab }) {
       </div>
       {course.error && <ErrorNote error={course.error} onRetry={course.reload} />}
       <Tabs label="Course sections" value={tab} onChange={(id) => go(`courses/${courseId}/${id}`)} tabs={TABS} />
-      {tab === 'details' && c && <DetailsTab course={c} onSaved={course.reload} />}
+      {tab === 'details' && c && <DetailsTab course={c} onSaved={refreshCourse} />}
       {tab === 'curriculum' && <CurriculumTab courseId={courseId} />}
       {tab === 'lectures' && <LecturesTab courseId={courseId} />}
-      {tab === 'pricing' && <PricingTab courseId={courseId} />}
-      {tab === 'communications' && <CommunicationsTab courseId={courseId} />}
+      {tab === 'pricing' && <PricingTab courseId={courseId} onSaved={refreshCourse} />}
+      {tab === 'communications' && <CommunicationsTab courseId={courseId} course={c} />}
       {tab === 'engagement' && <EngagementTab courseId={courseId} />}
       {tab === 'certificate' && <CertificateTab courseId={courseId} />}
     </>
@@ -408,7 +410,7 @@ function LectureDialog({ courseId, lecture, onClose }) {
 }
 
 // ---------------------------------------------------------------------------
-function PricingTab({ courseId }) {
+function PricingTab({ courseId, onSaved }) {
   const toast = useToast();
   const pricing = useAsync(() => insAPI.pricing(courseId), [courseId]);
   const [f, setF] = useState(null); const [busy, setBusy] = useState(false);
@@ -417,7 +419,7 @@ function PricingTab({ courseId }) {
     if (f.discountType && !(Number(f.discountValue) > 0)) { toast('Enter a discount value, or clear the discount type.', 'error'); return; }
     if (f.discountType === 'PERCENTAGE' && Number(f.discountValue) > 100) { toast('A percentage discount cannot exceed 100%.', 'error'); return; }
     setBusy(true);
-    try { await insAPI.updatePricing(courseId, { price: num(f.price), discountType: f.discountType || null, discountValue: f.discountType ? num(f.discountValue) : null, discountStartDate: fromInput(f.discountStartDate), discountEndDate: fromInput(f.discountEndDate), enrollmentLimit: num(f.enrollmentLimit) }); toast('Pricing saved.'); pricing.reload(); }
+    try { await insAPI.updatePricing(courseId, { price: num(f.price), discountType: f.discountType || null, discountValue: f.discountType ? num(f.discountValue) : null, discountStartDate: fromInput(f.discountStartDate), discountEndDate: fromInput(f.discountEndDate), enrollmentLimit: num(f.enrollmentLimit) }); toast('Pricing saved to course.'); pricing.reload(); onSaved?.(); }
     catch (e) { toast(errorText(e, 'Pricing could not be saved.'), 'error'); } finally { setBusy(false); }
   };
   const p = pricing.data;
@@ -456,22 +458,34 @@ function PricingTab({ courseId }) {
 }
 
 // ---------------------------------------------------------------------------
-function CommunicationsTab({ courseId }) {
+function CommunicationsTab({ courseId, course }) {
   const toast = useToast();
   const ann = useAsync(() => insAPI.announcements(courseId), [courseId]);
   const disc = useAsync(() => insAPI.discussions(courseId), [courseId]);
   const [f, setF] = useState({ id: null, title: '', content: '' }); const [busy, setBusy] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
+  const enrolledCount = course?.enrollmentCount ?? 0;
   const post = async (e) => {
     e.preventDefault(); if (!f.title.trim() || !f.content.trim()) return;
     setBusy(true);
-    try { if (f.id) await insAPI.updateAnnouncement(courseId, f.id, { title: f.title.trim(), content: f.content.trim() }); else { const r = await insAPI.createAnnouncement(courseId, { title: f.title.trim(), content: f.content.trim() }); toast(`Announcement sent${r?.notifiedStudentCount != null ? ` to ${r.notifiedStudentCount} students` : ''}.`); } setF({ id: null, title: '', content: '' }); ann.reload(); }
+    try {
+      if (f.id) {
+        await insAPI.updateAnnouncement(courseId, f.id, { title: f.title.trim(), content: f.content.trim() });
+        toast('Announcement updated.');
+      } else {
+        const r = await insAPI.createAnnouncement(courseId, { title: f.title.trim(), content: f.content.trim() });
+        const count = r?.notifiedStudentCount;
+        toast(count === 0 ? 'Announcement saved (0 enrolled students notified yet).' : `Announcement sent${count != null ? ` to ${count} student${count === 1 ? '' : 's'}` : ''}.`);
+      }
+      setF({ id: null, title: '', content: '' }); ann.reload();
+    }
     catch (err) { toast(errorText(err, 'The announcement could not be posted.'), 'error'); } finally { setBusy(false); }
   };
   const act = async (fn, msg) => { try { await fn(); if (msg) toast(msg); disc.reload(); } catch (e) { toast(errorText(e), 'error'); } };
   return (
     <div className="sp-grid sp-grid-2">
       <Panel title="Announcements" description="Enrolled students get a notification.">
+        {enrolledCount === 0 && <p className="sp-hint" style={{ marginBottom: 10 }}>This course currently has 0 enrolled students{course?.status === 'DRAFT' ? ' (Draft)' : ''}. Announcements will be saved here and visible once students enrol.</p>}
         <form onSubmit={post} style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
           <div className="sp-field"><label htmlFor="an-t">Title</label><input id="an-t" className="sp-input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
           <div className="sp-field"><label htmlFor="an-c">Message</label><textarea id="an-c" className="sp-textarea" style={{ minHeight: 80 }} value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} /></div>
@@ -545,7 +559,7 @@ function EngagementTab({ courseId }) {
   const flip = async (key) => { try { await insAPI.saveGamificationToggles(courseId, { [key]: !toggles.data?.[key] }); toggles.reload(); } catch (e) { toast(errorText(e), 'error'); } };
   return (
     <div className="sp-grid sp-grid-main">
-      <Panel title="Points, streaks and badges">
+      <Panel title="Points, streaks and badges" description="Pre-populated with platform default values. Edit any field and click Save rules to customize for this course.">
         {rules.loading && !f ? <Loading rows={4} /> : rules.error ? <ErrorNote error={rules.error} onRetry={rules.reload} /> : f && (
           <div style={{ display: 'grid', gap: 12 }}>
             <label className="sp-check"><input type="checkbox" checked={!!f.gamificationEnabled} onChange={(e) => setF({ ...f, gamificationEnabled: e.target.checked })} />Gamification on for this course</label>
@@ -595,6 +609,7 @@ function CertificateTab({ courseId }) {
       {crit.loading && !c && !f ? <Loading rows={3} /> : f && (
         <div style={{ display: 'grid', gap: 12, maxWidth: 620 }}>
           {crit.error && crit.error.response?.status !== 404 && <ErrorNote error={crit.error} onRetry={crit.reload} />}
+          {!c && !crit.loading && <p className="sp-hint">Showing platform default values (not yet saved for this course). Adjust if needed and click Save criteria.</p>}
           {c?.isLocked && <p className="sp-warning sp-small">Criteria are locked because {c.certificatesIssuedCount} certificate{c.certificatesIssuedCount === 1 ? ' has' : 's have'} been issued.</p>}
           <div className="sp-grid sp-grid-2" style={{ gap: 10 }}>
             <div className="sp-field"><label htmlFor="cc-l">Minimum lessons completed (%)</label><input id="cc-l" className="sp-input sp-num" type="number" min="0" max="100" value={f.minLessonCompletionPercentage} onChange={(e) => setF({ ...f, minLessonCompletionPercentage: e.target.value })} disabled={c?.isLocked} /></div>
