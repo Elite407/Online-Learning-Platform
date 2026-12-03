@@ -145,7 +145,7 @@ function Purchases({ state }) {
 const REASONS = ['Purchased by mistake', 'Course content did not match expectations', 'Encountered technical issues with video playback', 'Found an alternative course', 'Other'];
 
 // Same grouping rules as the previous dashboard's Refunds tab.
-function Refunds({ tx, reviews, onChanged }) {
+export function Refunds({ tx, reviews, onChanged }) {
   const toast = useToast();
   const [target, setTarget] = useState(null);
   const transactions = asList(tx.data);
@@ -181,6 +181,11 @@ function Refunds({ tx, reviews, onChanged }) {
                       <strong>{t.courseTitle || 'Course'}</strong>
                       <span className="sp-muted sp-small">{t.invoiceNumber || t.orderId} · paid {fmtMoney(paidTotal(t))}{refunded != null ? ` · refunded ${fmtMoney(refunded)}` : ''}</span>
                       {(t.review?.reason || t.refundReason) && <span className="sp-small" style={{ display: 'block', whiteSpace: 'pre-wrap' }}>{t.review?.reason || t.refundReason}</span>}
+                      {t.review?.decisionRecord?.reason && (
+                        <p className="sp-small" style={{ whiteSpace: 'pre-wrap' }}>
+                          <strong>{t.refundStatus === 'rejected' ? 'Rejection reason:' : 'Admin decision reason:'}</strong> {t.review.decisionRecord.reason}
+                        </p>
+                      )}
                     </div>
                     {g.action
                       ? <button type="button" className="sp-btn sp-btn-primary sp-btn-sm" onClick={() => setTarget(t)}><RotateCcw size={14} aria-hidden="true" />Request refund</button>
