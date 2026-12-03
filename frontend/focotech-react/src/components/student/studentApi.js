@@ -103,6 +103,7 @@ export const portalAPI = {
   certificates: () => data(api.get('/student/certificates')),
   completionStatus: (courseId) => data(api.get(`/student/courses/${courseId}/completion-status`)),
   claimCertificate: (courseId) => data(api.post(`/student/courses/${courseId}/certificate/claim`)),
+  certificatePdfBlob: (certificateId) => api.get(`/student/certificates/${encodeURIComponent(certificateId)}/pdf`, { responseType: 'blob' }),
 
   // Profile
   profile: () => data(studentAPI.getProfile()),
