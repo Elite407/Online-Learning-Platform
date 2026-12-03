@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/certificates/verify", "destination": "/index.html" }
+  ]
+}

@@ -44,7 +44,7 @@ export default function CertificatesPage() {
 
 function CertificateCard({ cert }) {
   const toast = useToast();
-  const url = cert.publicVerificationUrl || cert.verificationUrl;
+  const url = cert.certificateCode ? new URL('/certificates/verify?code=' + encodeURIComponent(cert.certificateCode), window.location.origin).href : null;
   const copy = async () => {
     try { await navigator.clipboard.writeText(url || cert.certificateCode); toast(url ? 'Verification link copied.' : 'Certificate ID copied.'); }
     catch { toast('Copy is blocked here. Select the ID and copy it manually.', 'error'); }

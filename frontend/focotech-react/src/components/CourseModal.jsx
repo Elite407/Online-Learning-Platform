@@ -2,10 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { courseData } from '../data/courses';
 import { courseAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import RazorpayPaymentModal from './RazorpayPaymentModal';
 import CourseSyllabusTree from './CourseSyllabusTree';
 
-export default function CourseModal({ courseId, isOpen, onClose }) {
+export default function CourseModal({ courseId, isOpen, onClose, onSignIn }) {
   const { user, isAuthenticated } = useAuth();
+  const [checkout, setCheckout] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [dbCourse, setDbCourse] = useState(null);
   const [reviewsData, setReviewsData] = useState({ reviews: [], averageRating: null, totalReviews: 0 });
@@ -24,6 +27,12 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
   useEffect(() => {
     if (!isOpen || !courseId) return;
 
+    let current = true;
+    setDbCourse(null);
+    setEnrolled(false);
+    setBookmarked(false);
+    setCheckout(false);
+    setReviewsData({ reviews: [], averageRating: null, totalReviews: 0 });
     setNotice(null);
     setActiveLecture(null);
 
@@ -33,7 +42,7 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
       courseAPI
         .getById(courseId)
         .then((res) => {
-          if (res.data) {
+          if (current && res.data) {
             setDbCourse(res.data);
             setEnrolled(!!res.data.enrolled);
             setBookmarked(!!res.data.bookmarked);
@@ -43,15 +52,15 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
           }
         })
         .catch(() => {
-          setDbCourse(null);
+          if (current) setDbCourse(null);
         })
-        .finally(() => setLoading(false));
+        .finally(() => { if (current) setLoading(false); });
 
       // Fetch reviews
       courseAPI
         .getReviews(courseId)
         .then((res) => {
-          if (res.data) {
+          if (current && res.data) {
             setReviewsData({
               reviews: res.data.reviews || [],
               averageRating: res.data.averageRating,
@@ -64,7 +73,8 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
       setDbCourse(null);
       setReviewsData({ reviews: [], averageRating: null, totalReviews: 0 });
     }
-  }, [isOpen, courseId]);
+    return () => { current = false; };
+  }, [isOpen, courseId, revision]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -84,23 +94,36 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
 
   if (!isOpen) return null;
 
+  if (!isNaN(courseId) && (!dbCourse || String(dbCourse.id) !== String(courseId))) {
+    return <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+      <section role="dialog" aria-modal="true" aria-label="Course preview" className="rounded-xl bg-white p-6">
+        <p role="status">{loading ? 'Loading course…' : 'Course details could not be loaded.'}</p>
+        {!loading && <button type="button" onClick={() => setRevision((r) => r + 1)}>Try again</button>}
+        <button type="button" className="ml-4" onClick={onClose}>Close</button>
+      </section>
+    </div>;
+  }
+  if (checkout && dbCourse) return <RazorpayPaymentModal isOpen course={dbCourse}
+    onClose={() => setCheckout(false)} onSuccess={() => { setCheckout(false); setEnrolled(true); }} />;
+
+  const amount = Number(dbCourse?.finalPayableAmount ?? dbCourse?.price ?? 0);
   // Resolved course fields
   const course = dbCourse
     ? {
         id: dbCourse.id,
         title: dbCourse.title,
-        desc: dbCourse.description || fallbackCourse.desc,
+        desc: dbCourse.description || '',
         badge: 'Database Course',
         badgeBg: 'bg-emerald-600',
         category: 'Live Curriculum',
-        rating: dbCourse.averageRating || fallbackCourse.rating,
+        rating: dbCourse.averageRating ?? '—',
         fullReviews: `(${dbCourse.totalReviews || 0} reviews)`,
         hours: `${(dbCourse.lectures?.length || 4) * 2} Hours`,
         lessons: `${dbCourse.lectures?.length || 4} Lessons`,
         fullLessons: `${dbCourse.lectures?.length || 4} Interactive Lessons`,
         level: 'All Levels',
-        price: 'Free',
-        origPrice: '₹3,999',
+        price: amount > 0 ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount) : 'Free',
+        origPrice: null,
         instructor: {
           name: dbCourse.instructorName || 'Lead Instructor',
           role: 'Platform Verified Instructor',
@@ -121,7 +144,7 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
 
   const handleEnrollClick = async () => {
     if (!isAuthenticated) {
-      showNotice('Please sign in as a student to enroll in this course.', true);
+      onSignIn();
       return;
     }
 
@@ -132,6 +155,8 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
       return;
     }
 
+    if (user?.role !== 'student') { showNotice('Sign in as a student to enroll.', true); return; }
+    if (amount > 0) { setCheckout(true); return; }
     setEnrollLoading(true);
     try {
       const res = await courseAPI.enroll(dbCourse.id);
@@ -347,7 +372,7 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
                     alt="Course Preview"
                     className="w-full h-full object-cover opacity-60"
                   />
-                  <div className="relative flex flex-col items-center justify-center gap-2 z-10 text-center p-3">
+                  <div className="relative flex flex-col items-center justify-center gap-2 z-10 text-center p-3 w-full min-w-0">
                     <div className="w-14 h-14 rounded-full bg-primary-container text-white flex items-center justify-center shadow-xl">
                       <span
                         className="material-symbols-outlined text-[32px] ml-0.5"
@@ -356,7 +381,7 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
                         play_arrow
                       </span>
                     </div>
-                    <span className="font-label-sm text-white font-bold tracking-wide drop-shadow">
+                    <span className="font-label-sm text-white font-bold tracking-wide drop-shadow break-words max-w-full">
                       {course.lectures && course.lectures.length > 0
                         ? `Select a Lecture below to watch`
                         : `Interactive Video Syllabus`}
@@ -559,9 +584,7 @@ export default function CourseModal({ courseId, isOpen, onClose }) {
                 <span className="line-through text-on-surface-variant text-body-sm">
                   {course.origPrice}
                 </span>
-                <span className="text-xs bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">
-                  Free Access
-                </span>
+                {course.price === 'Free' && <span className="text-xs bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">Free Access</span>}
               </div>
             </div>
             <span className="text-xs text-on-surface-variant hidden md:inline-flex items-center gap-1 ml-2">
