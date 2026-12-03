@@ -206,7 +206,7 @@ function CheckoutContent({ course, onClose, onSuccess }) {
     setCouponLoading(true);
     setCouponError('');
     try {
-      const res = await paymentAPI.applyCoupon(couponCode.trim(), orderData ? Number(orderData.totalAmount) + Number(orderData.discountAmount || 0) : basePrice);
+      const res = await paymentAPI.applyCoupon(couponCode.trim().toUpperCase(), orderData ? Number(orderData.totalAmount) + Number(orderData.discountAmount || 0) : basePrice);
       setLoadingOrder(true);
       setAppliedCoupon({
         code: res.data.couponCode,
@@ -663,7 +663,7 @@ function CheckoutContent({ course, onClose, onSuccess }) {
                           type="text"
                           placeholder="e.g. DIWALI50, FOCOTECH20"
                           value={couponCode}
-                          onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                          onChange={(e) => setCouponCode(e.target.value)}
                           className="flex-1 bg-[#fbf7f4] border border-[#faeae0] rounded-xl px-3 py-1.5 text-xs text-[#1e1916] uppercase font-mono font-semibold focus:outline-none focus:border-[#ff5a36] focus:bg-white transition"
                         />
                         <button
