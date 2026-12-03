@@ -117,7 +117,7 @@ export const insAPI = {
   withholdResults: (type, id, reason) => data(api.post(`/instructor/assessments/${type}/${id}/results/withhold`, { reason })),
 
   // Analytics (FR-I43–I47, I57)
-  enrollmentOverview: () => data(api.get('/instructor/analytics/enrollments', { params: { interval: 'WEEK', days: 90 } })),
+  enrollmentOverview: () => data(api.get('/instructor/analytics/enrollments', { params: { interval: 'WEEKLY', days: 90 }, timeout: 30000 })),
   rosterSummary: (id) => data(api.get(`${C(id)}/roster/summary`)),
   roster: (id, params) => data(api.get(`${C(id)}/roster`, { params })),
   assessmentsOverview: (id) => data(api.get(`${C(id)}/analytics/assessments`)),
