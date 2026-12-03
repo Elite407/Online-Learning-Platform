@@ -1,0 +1,34 @@
+name: Bug Report
+description: Report a reproducible bug in the Online Learning Platform
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem Description
+      description: Clear description of what is broken.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Navigate to...
+        2. Send request to...
+        3. Observe error...
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Backend (Spring Boot)
+        - Frontend (React / Vite)
+        - AI Service (Python)
+        - Database / Flyway
+        - CI/CD & Deployment
+    validations:
+      required: true

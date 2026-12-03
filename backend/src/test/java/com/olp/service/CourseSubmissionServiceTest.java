@@ -476,4 +476,62 @@ class CourseSubmissionServiceTest {
         assertThrows(AccessDeniedException.class,
                 () -> submissionService.getSubmissionHistory(otherInstructor, 100));
     }
+
+    @Test
+    @DisplayName("Resubmit, triggerReReview, resolveUser, and snapshot generation kill remaining mutants")
+    void testResubmitTriggerReReviewAndResolveUser_KillsMutants() {
+        // resolveUser variations
+        org.springframework.security.core.Authentication userAuth =
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(ownerInstructor, "pw");
+        assertSame(ownerInstructor, submissionService.resolveUser(userAuth));
+        when(userRepository.findByEmail("jane@olp.com")).thenReturn(Optional.of(ownerInstructor));
+        assertSame(ownerInstructor, submissionService.resolveUser(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("jane@olp.com", "pw")));
+        when(userRepository.findByEmail("nobody@olp.com")).thenReturn(Optional.empty());
+        assertThrows(InvalidCredentialsException.class, () -> submissionService.resolveUser(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("nobody@olp.com", "pw")));
+
+        // resubmitCourse validation errors
+        assertThrows(IllegalArgumentException.class,
+                () -> submissionService.resubmitCourse(ownerInstructor, null, null));
+        when(courseRepository.findById(100)).thenReturn(Optional.of(validDraftCourse));
+        assertThrows(IllegalStateException.class,
+                () -> submissionService.resubmitCourse(ownerInstructor, 100, null)); // currently DRAFT, not CHANGES_REQUESTED
+
+        // resubmitCourse success when CHANGES_REQUESTED
+        validDraftCourse.setStatus(CourseStatus.CHANGES_REQUESTED);
+        validDraftCourse.setRejectionReason("Old rejection");
+        validDraftCourse.setReviewComments("Fix audio");
+        stubFullCourseStructure();
+        when(lectureRepository.findByCourseIdOrderByOrderIndexAsc(100)).thenReturn(List.of());
+        when(courseSubmissionRepository.save(any(CourseSubmission.class))).thenAnswer(inv -> {
+            CourseSubmission cs = inv.getArgument(0);
+            cs.setId(55);
+            return cs;
+        });
+        when(courseRepository.save(any(Course.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(courseSubmissionRepository.countByCourseId(100)).thenReturn(2L);
+
+        CourseSubmissionResponse res = submissionService.resubmitCourse(
+                ownerInstructor, 100, new CourseSubmissionRequest("All fixed"));
+        assertEquals(55, res.getId());
+        assertEquals(2L, res.getSubmissionNumber());
+        assertEquals(CourseStatus.PENDING_REVIEW, validDraftCourse.getStatus());
+        assertNull(validDraftCourse.getRejectionReason());
+        assertNull(validDraftCourse.getReviewComments());
+
+        // triggerReReview null check & success
+        assertThrows(IllegalArgumentException.class,
+                () -> submissionService.triggerReReview(ownerInstructor, null, "reason"));
+        validDraftCourse.setStatus(CourseStatus.PUBLISHED);
+        validDraftCourse.setRejectionReason("stale");
+        validDraftCourse.setReviewComments("stale");
+        CourseSubmissionResponse reRev = submissionService.triggerReReview(ownerInstructor, validDraftCourse, null);
+        assertEquals(55, reRev.getId());
+        assertEquals(CourseStatus.PENDING_REVIEW, validDraftCourse.getStatus());
+        assertNull(validDraftCourse.getRejectionReason());
+        assertNull(validDraftCourse.getReviewComments());
+        verify(courseSubmissionRepository, times(2)).save(argThat(s ->
+                s.getSnapshotData() != null && s.getSnapshotData().contains("Spring Boot Masterclass")));
+    }
 }

@@ -305,4 +305,64 @@ class ReportedQuestionReviewServiceTest {
         assertThrows(ResourceNotFoundException.class, () ->
                 service.reviewReportedQuestion(primaryInstructor, 999, new ReportedQuestionReviewRequest(ReportedQuestionReviewAction.CORRECT, "Notes")));
     }
+
+    @Test
+    void testResolveUserInboxFilteringAndDetailMapping_KillsMappingMutants() {
+        // resolveUser fallback paths
+        Authentication strAuth = mock(Authentication.class);
+        when(strAuth.getPrincipal()).thenReturn("bob@example.com");
+        when(userRepository.findByEmail("bob@example.com")).thenReturn(Optional.of(primaryInstructor));
+        assertSame(primaryInstructor, service.resolveUser(strAuth));
+
+        Authentication namedAuth = mock(Authentication.class);
+        when(namedAuth.getPrincipal()).thenReturn(new Object());
+        when(namedAuth.getName()).thenReturn("admin@example.com");
+        when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(admin));
+        assertSame(admin, service.resolveUser(namedAuth));
+        assertThrows(InvalidCredentialsException.class, () -> service.resolveUser(null));
+
+        // Inbox & detail mapping with full metadata and student reports
+        StudentQuestionReport sr = new StudentQuestionReport();
+        sr.setId(77);
+        User stu = new User(); stu.setId(5); stu.setName("Sam"); stu.setEmail("sam@olp.test");
+        sr.setStudent(stu);
+        sr.setAttemptId(88);
+        sr.setReason("TYPO");
+        sr.setExplanation("Typo in option B");
+        sr.setReportedAt(java.time.LocalDateTime.now());
+
+        reportedQuestionExam.setResolvedBy(primaryInstructor);
+        reportedQuestionExam.setResolvedAt(java.time.LocalDateTime.now());
+        reportedQuestionExam.setResolutionAction("CORRECT");
+        reportedQuestionExam.setResolutionComment("Fixed option B");
+        reportedQuestionExam.setEscalatedToAdmin(false);
+
+        when(examRepository.findById(301)).thenReturn(Optional.of(exam));
+        when(quizRepository.findById(401)).thenReturn(Optional.of(quiz));
+        when(questionRepository.findById(501)).thenReturn(Optional.of(question));
+        when(reportedQuestionRepository.findWithFiltersAdmin(null, null, null, null))
+                .thenReturn(List.of(reportedQuestionExam, reportedQuestionQuiz));
+
+        List<ReportedQuestionInboxResponse> adminInbox = service.getReportedQuestions(admin, null, null, null, null);
+        assertEquals(2, adminInbox.size());
+        ReportedQuestionInboxResponse examInbox = adminInbox.get(0);
+        assertEquals("OS Midterm", examInbox.getAssessmentTitle());
+        assertEquals("Explain deadlock conditions.", examInbox.getQuestionText());
+        assertEquals("Operating Systems", examInbox.getCourseTitle());
+        assertEquals("/instructor/reported-questions/100", examInbox.getReviewLink());
+        assertEquals("Ambiguous wording", examInbox.getLatestReason());
+
+        // Detail response populates resolvedBy, studentReports, affectedAttempts
+        when(reportedQuestionRepository.findById(100)).thenReturn(Optional.of(reportedQuestionExam));
+        when(examAttemptRepository.countByExamId(301)).thenReturn(12L);
+        when(studentQuestionReportRepository.findByReportedQuestionId(100)).thenReturn(List.of(sr));
+        ReportedQuestionDetailResponse detail = service.getReportDetails(primaryInstructor, 100);
+        assertEquals(201, detail.getResolvedById());
+        assertEquals("Prof Bob", detail.getResolvedByName());
+        assertEquals("All four", detail.getCorrectAnswer());
+        assertEquals(12L, detail.getAffectedAttemptsCount());
+        assertEquals(1, detail.getReports().size());
+        assertEquals("Sam", detail.getReports().get(0).getStudentName());
+        assertEquals("sam@olp.test", detail.getReports().get(0).getStudentEmail());
+    }
 }

@@ -39,8 +39,8 @@ WORKDIR /app
 # Copy only the fat JAR produced in the build stage
 COPY --from=builder /app/target/backend-0.0.1-SNAPSHOT.jar app.jar
 
-# Change ownership to the non-root user
-RUN chown appuser:appgroup app.jar
+# Create writable uploads directory and change ownership to the non-root user
+RUN mkdir -p /app/uploads && chown -R appuser:appgroup /app/uploads app.jar
 
 USER appuser
 

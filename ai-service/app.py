@@ -19,6 +19,10 @@ from adaptive_ai import (
     generate_adaptive_question,
     compute_tag_cooccurrence,
 )
+from instructor_ai import (
+    suggest_quiz_questions,
+    summarize_performance_trends,
+)
 
 app = Flask(__name__)
 synthesizer = LectureSynthesizer()
@@ -160,6 +164,52 @@ def adaptive_cooccurrence():
     tag_sets = data.get("tagSets") or []
     pairs = compute_tag_cooccurrence(tag_sets)
     return jsonify({"pairs": pairs}), 200
+
+
+@app.route("/instructor/suggest-questions", methods=["POST"])
+def instructor_suggest_questions():
+    data = request.get_json(force=True, silent=True) or {}
+    lesson_title = (data.get("lessonTitle") or data.get("lesson_title") or "Course Lesson").strip()
+    transcript_text = data.get("transcriptText") or data.get("transcript_text")
+    video_id = data.get("videoId") or data.get("video_id")
+    count = data.get("count", 5)
+    question_types = data.get("questionTypes") or data.get("question_types") or ["MULTIPLE_CHOICE"]
+    difficulty = data.get("difficulty") or "MEDIUM"
+
+    try:
+        result = suggest_quiz_questions(
+            transcript_text=transcript_text,
+            video_id=video_id,
+            lesson_title=lesson_title,
+            count=count,
+            question_types=question_types,
+            difficulty=difficulty,
+        )
+        return jsonify(result), 200
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Question suggestion failed: {str(e)}"}), 500
+
+
+@app.route("/instructor/performance-summary", methods=["POST"])
+def instructor_performance_summary():
+    data = request.get_json(force=True, silent=True) or {}
+    course_title = (data.get("courseTitle") or data.get("course_title") or "Course").strip()
+    aggregated_metrics = data.get("aggregatedMetrics") or data.get("aggregated_metrics")
+    if not isinstance(aggregated_metrics, dict):
+        return jsonify({"error": "Missing required object: aggregatedMetrics"}), 400
+
+    try:
+        result = summarize_performance_trends(
+            course_title=course_title,
+            aggregated_metrics=aggregated_metrics,
+        )
+        return jsonify(result), 200
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Performance summary failed: {str(e)}"}), 500
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))

@@ -102,4 +102,75 @@ class AdminExamServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.invalidateExamAttempt(admin, 100, new AdminInvalidateAttemptRequest("Reason", null)));
     }
+
+    @Test
+    void monitoringDelegationsScheduleFiltersAndInvalidationEdgeCases() {
+        // Null course / deleted course / status & courseId filters
+        Course deletedCourse = new Course(admin, "Old", "Desc", CourseStatus.PUBLISHED);
+        deletedCourse.setId(99);
+        deletedCourse.setDeleted(true);
+        Exam deletedCourseExam = new Exam();
+        deletedCourseExam.setId(21);
+        deletedCourseExam.setCourse(deletedCourse);
+        deletedCourseExam.setStatus("SCHEDULED");
+
+        Exam otherCourseExam = new Exam();
+        Course c2 = new Course(admin, "Networks", "Desc", CourseStatus.PUBLISHED);
+        c2.setId(11);
+        otherCourseExam.setId(22);
+        otherCourseExam.setCourse(c2);
+        otherCourseExam.setStatus("COMPLETED");
+
+        when(examRepository.findAll()).thenReturn(List.of(deletedCourseExam, otherCourseExam, exam));
+        when(examAttemptRepository.findByExamId(20)).thenReturn(List.of(attempt));
+
+        List<AdminExamScheduleResponse> filtered = service.getExamSchedules(10, " ");
+        assertEquals(1, filtered.size());
+        assertEquals(20, filtered.get(0).getExamId());
+        assertEquals(10, filtered.get(0).getCourseId());
+        assertTrue(service.getExamSchedules(10, "COMPLETED").isEmpty());
+
+        // Delegations to monitoringLogService & attemptReviewService
+        when(monitoringLogService.getExamAttemptMonitoringList(admin, 20, true)).thenReturn(List.of());
+        when(monitoringLogService.getAttemptTimeline(admin, 100)).thenReturn(new ExamMonitoringTimelineResponse());
+        when(attemptReviewService.getFlaggedAttempts(admin, 10, 20, ExamAttemptReviewStatus.ESCALATED)).thenReturn(List.of());
+
+        assertNotNull(service.getExamMonitoringLogs(admin, 20, true));
+        assertNotNull(service.getAttemptTimeline(admin, 100));
+        assertNotNull(service.getFlaggedIncidents(admin, 10, 20, ExamAttemptReviewStatus.ESCALATED));
+
+        // Null collaborator checks
+        AdminExamService minimal = new AdminExamService(
+                examRepository, examAttemptRepository, reviewHistoryRepository, null, null, null, null);
+        assertThrows(IllegalStateException.class, () -> minimal.getExamMonitoringLogs(admin, 20, false));
+        assertThrows(IllegalStateException.class, () -> minimal.getAttemptTimeline(admin, 100));
+        assertThrows(IllegalStateException.class, () -> minimal.getFlaggedIncidents(admin, 10, 20, null));
+
+        // Invalidation validation + already invalidated by status + null optional audit/notif
+        assertThrows(IllegalArgumentException.class, () -> minimal.invalidateExamAttempt(admin, 100, null));
+        assertThrows(IllegalArgumentException.class, () -> minimal.invalidateExamAttempt(admin, 100, new AdminInvalidateAttemptRequest("  ", null)));
+        when(examAttemptRepository.findById(404)).thenReturn(Optional.empty());
+        assertThrows(com.olp.exception.ResourceNotFoundException.class,
+                () -> minimal.invalidateExamAttempt(admin, 404, new AdminInvalidateAttemptRequest("Cheat", null)));
+
+        attempt.setReviewStatus(ExamAttemptReviewStatus.NONE);
+        attempt.setStatus("INVALIDATED");
+        when(examAttemptRepository.findById(100)).thenReturn(Optional.of(attempt));
+        assertThrows(IllegalArgumentException.class,
+                () -> minimal.invalidateExamAttempt(admin, 100, new AdminInvalidateAttemptRequest("Cheat", null)));
+
+        attempt.setStatus("SUBMITTED");
+        attempt.setAttemptNumber(2);
+        when(examAttemptRepository.save(any(ExamAttempt.class))).thenAnswer(inv -> inv.getArgument(0));
+        FlaggedAttemptSummaryResponse minRes = minimal.invalidateExamAttempt(
+                admin, 100, new AdminInvalidateAttemptRequest(" Confirmed cheating ", " "));
+        assertEquals("[INVALIDATED] Confirmed cheating", minRes.getReviewNotes());
+        assertEquals(20, minRes.getExamId());
+        assertEquals("Midterm", minRes.getExamTitle());
+        assertEquals(10, minRes.getCourseId());
+        assertEquals(2, minRes.getStudentId());
+        assertEquals("Bob", minRes.getStudentName());
+        assertEquals(1, minRes.getReviewedById());
+        assertEquals("Admin", minRes.getReviewedByName());
+    }
 }

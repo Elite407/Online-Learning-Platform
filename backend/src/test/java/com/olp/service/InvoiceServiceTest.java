@@ -102,6 +102,10 @@ class InvoiceServiceTest {
         assertTrue(html.contains("SGST:"));
         assertTrue(html.contains("₹1180.00"));
         assertTrue(html.contains("downloadReceiptFile"));
+        assertTrue(html.contains("YOUR COURSE RECEIPT"));
+        assertTrue(html.contains("print-color-adjust:exact"));
+        assertTrue(html.contains("<style>"));
+        assertFalse(html.contains("rel=\"stylesheet\""));
     }
 
     @Test

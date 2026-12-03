@@ -582,4 +582,99 @@ class CourseStructureServiceTest {
         assertNotNull(response);
         assertEquals("PENDING_REVIEW", response.getCourseStatus());
     }
+
+    @Test
+    void testSectionsLessonsReorderAndResolveUser_KillsMutants() {
+        // resolveUser with email authentication
+        org.springframework.security.core.Authentication emailAuth =
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("owner@olp.com", "pw");
+        when(userRepository.findByEmail("owner@olp.com")).thenReturn(Optional.of(owner));
+        assertSame(owner, service.resolveUser(emailAuth));
+
+        stubCourseAccess();
+        CourseModule mod = new CourseModule(course, "Module 1", "Overview", 1);
+        mod.setId(101);
+        CourseSection sec1 = new CourseSection(mod, "Sec 1", "Desc 1", 1);
+        sec1.setId(201);
+        CourseSection sec2 = new CourseSection(mod, "Sec 2", "Desc 2", 2);
+        sec2.setId(202);
+        Lesson lesson1 = new Lesson(sec1, "Lesson 1", LessonType.VIDEO, 1);
+        lesson1.setId(301);
+        Lesson lesson2 = new Lesson(sec1, "Lesson 2", LessonType.MATERIAL, 2);
+        lesson2.setId(302);
+
+        when(courseModuleRepository.findByIdAndCourseId(101, 10)).thenReturn(Optional.of(mod));
+        when(courseSectionRepository.findByIdAndModuleId(201, 101)).thenReturn(Optional.of(sec1));
+        when(courseSectionRepository.findByIdAndModuleId(202, 101)).thenReturn(Optional.of(sec2));
+        when(courseSectionRepository.findByModuleIdOrderByOrderIndexAsc(101)).thenReturn(List.of(sec2, sec1));
+        when(courseSectionRepository.save(any(CourseSection.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(lessonRepository.findByIdAndSectionId(301, 201)).thenReturn(Optional.of(lesson1));
+        when(lessonRepository.findByIdAndSectionId(302, 201)).thenReturn(Optional.of(lesson2));
+        when(lessonRepository.findBySectionIdOrderByOrderIndexAsc(201)).thenReturn(List.of(lesson2, lesson1));
+        when(lessonRepository.save(any(Lesson.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(courseRepository.save(any(Course.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // getSections, getSection, getLesson
+        List<CourseSectionResponse> sections = service.getSections(owner, 10, 101);
+        assertEquals(2, sections.size());
+        CourseSectionResponse fetchedSec = service.getSection(owner, 10, 101, 201);
+        assertEquals("Sec 1", fetchedSec.getTitle());
+        LessonResponse fetchedLesson = service.getLesson(owner, 10, 101, 201, 301);
+        assertEquals("Lesson 1", fetchedLesson.getTitle());
+
+        // updateSection + published course status transition verification
+        course.setStatus(CourseStatus.PUBLISHED);
+        CourseSectionRequest badSecReq = new CourseSectionRequest(" ", "d", 1);
+        assertThrows(IllegalArgumentException.class, () -> service.updateSection(owner, 10, 101, 201, badSecReq));
+        CourseSectionRequest longSecReq = new CourseSectionRequest("x".repeat(201), "d", 1);
+        assertThrows(IllegalArgumentException.class, () -> service.updateSection(owner, 10, 101, 201, longSecReq));
+
+        CourseSectionResponse updatedSec = service.updateSection(owner, 10, 101, 201,
+                new CourseSectionRequest("Sec 1 Updated", " New Desc ", 5));
+        assertEquals("Sec 1 Updated", updatedSec.getTitle());
+        assertEquals("New Desc", updatedSec.getDescription());
+        assertEquals(5, updatedSec.getOrderIndex());
+        assertEquals(CourseStatus.PENDING_REVIEW, course.getStatus());
+
+        // reorderSections validation + success
+        course.setStatus(CourseStatus.DRAFT);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.reorderSections(owner, 10, 101, new ReorderStructureRequest(List.of())));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.reorderSections(owner, 10, 101, new ReorderStructureRequest(List.of(201, 201))));
+        List<CourseSectionResponse> reorderedSecs = service.reorderSections(owner, 10, 101,
+                new ReorderStructureRequest(List.of(202, 201)));
+        assertEquals(1, sec2.getOrderIndex());
+        assertEquals(2, sec1.getOrderIndex());
+        assertEquals(2, reorderedSecs.size());
+
+        // updateLesson validation + all field updates
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateLesson(owner, 10, 101, 201, 301, new LessonRequest(" ", "VIDEO", "", null, 1, 1, null)));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateLesson(owner, 10, 101, 201, 301, new LessonRequest("a".repeat(201), "VIDEO", "", null, 1, 1, null)));
+        LessonResponse updatedLesson = service.updateLesson(owner, 10, 101, 201, 301,
+                new LessonRequest("Lesson Updated", "MATERIAL", " New Text ", " https://cdn.olp/doc ", 25, 4, "{\"v\":2}"));
+        assertEquals("Lesson Updated", updatedLesson.getTitle());
+        assertEquals("MATERIAL", updatedLesson.getLessonType());
+        assertEquals("New Text", updatedLesson.getContent());
+        assertEquals("https://cdn.olp/doc", updatedLesson.getContentUrl());
+        assertEquals(25, updatedLesson.getDurationMinutes());
+        assertEquals(4, updatedLesson.getOrderIndex());
+
+        // reorderLessons & deleteSection & deleteLesson
+        List<LessonResponse> reorderedLessons = service.reorderLessons(owner, 10, 101, 201,
+                new ReorderStructureRequest(List.of(302, 301)));
+        assertEquals(1, lesson2.getOrderIndex());
+        assertEquals(2, lesson1.getOrderIndex());
+        assertEquals(2, reorderedLessons.size());
+
+        ApiResponse delLesson = service.deleteLesson(owner, 10, 101, 201, 301);
+        assertTrue(delLesson.isSuccess());
+        verify(lessonRepository).delete(lesson1);
+
+        ApiResponse delSec = service.deleteSection(owner, 10, 101, 202);
+        assertTrue(delSec.isSuccess());
+        verify(courseSectionRepository).delete(sec2);
+    }
 }

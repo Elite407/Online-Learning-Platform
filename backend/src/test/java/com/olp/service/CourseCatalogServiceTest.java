@@ -364,4 +364,78 @@ class CourseCatalogServiceTest {
         verify(reviewRepository).countByCourseId(1);
         verify(reviewRepository, never()).findByCourseIdOrderByCreatedAtDesc(1);
     }
+
+    @Test
+    void testCourseDetailPricingCertificatesAndVisibilityBranches_KillsMutants() {
+        User enrolledStudent = new User("Sam", "sam@olp.com", "hash", "student", "active");
+        enrolledStudent.setId(77);
+
+        course.setPrice(new java.math.BigDecimal("500.00"));
+        course.setDiscountType(com.olp.entity.DiscountType.PERCENTAGE);
+        course.setDiscountValue(new java.math.BigDecimal("20.00"));
+        course.setEnrollmentLimit(100);
+
+        com.olp.dto.CoursePricingResponse pricingResp = new com.olp.dto.CoursePricingResponse();
+        pricingResp.setCourseId(1);
+        pricingResp.setDiscountAmount(new java.math.BigDecimal("100.00"));
+        pricingResp.setDiscountedPrice(new java.math.BigDecimal("400.00"));
+        pricingResp.setTaxRate(new java.math.BigDecimal("0.18"));
+        pricingResp.setTaxAmount(new java.math.BigDecimal("72.00"));
+        pricingResp.setFinalPayableAmount(new java.math.BigDecimal("472.00"));
+        pricingResp.setEnrollmentLimitReached(true);
+
+        when(coursePricingService.calculatePricing(course)).thenReturn(pricingResp);
+        when(coursePricingService.calculatePricing(1)).thenReturn(pricingResp);
+        when(enrollmentRepository.existsByStudentIdAndCourseId(77, 1)).thenReturn(true);
+        when(bookmarkRepository.existsByStudentIdAndCourseId(77, 1)).thenReturn(true);
+        when(reviewRepository.findAverageRatingByCourseId(1)).thenReturn(null);
+        when(reviewRepository.countByCourseId(1)).thenReturn(0L);
+
+        CourseDetailResponse detail = service.getCourseDetail(1, enrolledStudent);
+        assertEquals("https://youtu.be/dQw4w9WgXcQ", detail.getLectures().get(0).getVideoUrl());
+        assertEquals(new java.math.BigDecimal("500.00"), detail.getPrice());
+        assertEquals(new java.math.BigDecimal("100.00"), detail.getDiscountAmount());
+        assertEquals(new java.math.BigDecimal("400.00"), detail.getDiscountedPrice());
+        assertEquals(new java.math.BigDecimal("0.18"), detail.getTaxRate());
+        assertEquals(new java.math.BigDecimal("72.00"), detail.getTaxAmount());
+        assertEquals(new java.math.BigDecimal("472.00"), detail.getFinalPayableAmount());
+        assertEquals(100, detail.getEnrollmentLimit());
+        assertTrue(detail.isEnrollmentLimitReached());
+        assertTrue(detail.isEnrolled());
+        assertTrue(detail.isBookmarked());
+
+        // getCoursePricing delegates when pricing service present
+        assertSame(pricingResp, service.getCoursePricing(1));
+
+        // getCoursePricing fallback when pricing service null
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "coursePricingService", null);
+        com.olp.dto.CoursePricingResponse fallbackPricing = service.getCoursePricing(1);
+        assertEquals(1, fallbackPricing.getCourseId());
+        assertEquals("Java", fallbackPricing.getCourseTitle());
+        assertEquals(new java.math.BigDecimal("500.00"), fallbackPricing.getBasePrice());
+        assertEquals(new java.math.BigDecimal("500.00"), fallbackPricing.getInstructorPrice());
+        assertFalse(fallbackPricing.isFree());
+        assertEquals(100, fallbackPricing.getEnrollmentLimit());
+
+        // getCourseCertificates empty when certificateRepository is null vs populated
+        assertTrue(service.getCourseCertificates(1, instructor).isEmpty());
+        CertificateRepository certRepo = mock(CertificateRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "certificateRepository", certRepo);
+        com.olp.entity.Certificate cert = new com.olp.entity.Certificate();
+        cert.setCourse(course);
+        cert.setStudent(enrolledStudent);
+        when(certRepo.findByCourseId(1)).thenReturn(List.of(cert));
+        assertEquals(1, service.getCourseCertificates(1, instructor).size());
+
+        // Draft course detail denies content view to non-associated user
+        Course draftCourse = new Course(instructor, "Draft", "d", CourseStatus.DRAFT);
+        draftCourse.setId(2);
+        when(courseRepository.findById(2)).thenReturn(Optional.of(draftCourse));
+        assertThrows(AccessDeniedException.class, () -> service.getCourseDetail(2, enrolledStudent));
+        // Associated instructor can view draft content
+        Lecture draftLec = new Lecture(draftCourse, "L", "https://youtu.be/abc", "abc", 1);
+        when(lectureRepository.findByCourseIdOrderByOrderIndexAsc(2)).thenReturn(List.of(draftLec));
+        CourseDetailResponse ownerDraft = service.getCourseDetail(2, instructor);
+        assertEquals("https://youtu.be/abc", ownerDraft.getLectures().get(0).getVideoUrl());
+    }
 }

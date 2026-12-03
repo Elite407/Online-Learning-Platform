@@ -645,5 +645,185 @@ class QuizServiceTest {
         when(courseInstructorRepository.existsByCourseIdAndInstructorId(10, 3)).thenReturn(false);
         assertThrows(AccessDeniedException.class, () -> quizService.getQuizSettings(stranger, 43));
     }
+
+    @Test
+    void testUpdateQuizGetQuizzesAndQuestionLifecycle_KillsMappingAndBoundaryMutants() {
+        Quiz existing = new Quiz(course, module, quizLesson, owner, "Original Title", "Old desc", "Old instr", QuizStatus.DRAFT);
+        existing.setId(50);
+
+        Question q1 = new Question(course, owner, "What is JVM?", QuestionType.MULTIPLE_CHOICE, "[\"A\",\"B\"]", "A",
+                new BigDecimal("5.00"), new BigDecimal("1.00"));
+        q1.setId(701);
+        q1.setNumericalTolerance(new BigDecimal("0.01"));
+        q1.setGradingRubric("Exact");
+        q1.setTopic("JVM");
+        q1.setDifficulty("MEDIUM");
+        q1.setExplanation("Virtual machine");
+        q1.setIsBankQuestion(true);
+        q1.setRequiresManualGrading(false);
+
+        QuizQuestion qq1 = new QuizQuestion(existing, q1, 1, new BigDecimal("5.00"), new BigDecimal("1.00"), true);
+        qq1.setId(801);
+        QuizQuestion qq2 = new QuizQuestion(existing, q1, 2, null, null, false);
+        qq2.setId(802);
+
+        when(quizRepository.findByIdWithDetails(50)).thenReturn(Optional.of(existing));
+        when(courseRepository.findById(10)).thenReturn(Optional.of(course));
+
+        // Validation guards and boundary checks on updateQuiz
+        assertThrows(IllegalArgumentException.class, () -> quizService.updateQuiz(owner, 50, null));
+        QuizRequest wrongCourseReq = new QuizRequest();
+        wrongCourseReq.setCourseId(20);
+        wrongCourseReq.setTitle("Valid");
+        assertThrows(IllegalArgumentException.class, () -> quizService.updateQuiz(owner, 50, wrongCourseReq));
+
+        QuizRequest tooLongTitle = new QuizRequest();
+        tooLongTitle.setTitle("X".repeat(201));
+        assertThrows(IllegalArgumentException.class, () -> quizService.updateQuiz(owner, 50, tooLongTitle));
+
+        QuizRequest negTotal = new QuizRequest();
+        negTotal.setTitle("T");
+        negTotal.setTotalMarks(new BigDecimal("-1"));
+        assertThrows(IllegalArgumentException.class, () -> quizService.updateQuiz(owner, 50, negTotal));
+
+        QuizRequest badRelease = new QuizRequest();
+        badRelease.setTitle("T");
+        badRelease.setAnswerReleaseTiming("LATER");
+        assertThrows(IllegalArgumentException.class, () -> quizService.updateQuiz(owner, 50, badRelease));
+
+        QuizRequest passingGtTotal = new QuizRequest();
+        passingGtTotal.setTitle("T");
+        passingGtTotal.setTotalMarks(new BigDecimal("10"));
+        passingGtTotal.setPassingMarks(new BigDecimal("11"));
+        assertThrows(IllegalArgumentException.class, () -> quizService.updateQuiz(owner, 50, passingGtTotal));
+
+        // Full field update + exact 200-char boundary + passing == total boundary
+        CourseModule m2 = new CourseModule(course, "Module 2", "Adv", 2);
+        m2.setId(101);
+        CourseSection s2 = new CourseSection(m2, "Sec 2", "Adv", 1);
+        s2.setId(1001);
+        Lesson qLesson2 = new Lesson(s2, "Quiz L2", LessonType.QUIZ, 1);
+        qLesson2.setId(502);
+
+        LocalDateTime from = LocalDateTime.of(2026, 11, 1, 9, 0);
+        LocalDateTime until = LocalDateTime.of(2026, 11, 30, 18, 0);
+        QuizRequest updateReq = new QuizRequest();
+        updateReq.setCourseId(10);
+        updateReq.setModuleId(101);
+        updateReq.setLessonId(502);
+        updateReq.setTitle("  Updated Quiz Title  ");
+        updateReq.setDescription("  Updated description  ");
+        updateReq.setInstructions("  Read carefully  ");
+        updateReq.setStatus("PUBLISHED");
+        updateReq.setTotalMarks(new BigDecimal("10.00"));
+        updateReq.setPassingMarks(new BigDecimal("10.00"));
+        updateReq.setTimeLimitMinutes(45);
+        updateReq.setNumberOfQuestions(2);
+        updateReq.setMaxAttempts(3);
+        updateReq.setAvailableFrom(from);
+        updateReq.setAvailableUntil(until);
+        updateReq.setFeedbackReleased(true);
+        updateReq.setNegativeMarking(true);
+        updateReq.setPartialMarking(true);
+        updateReq.setNumericTolerance(new BigDecimal("0.05"));
+        updateReq.setIsExam(true);
+        updateReq.setShowCorrectAnswers(true);
+        updateReq.setShowFeedback(false);
+        updateReq.setAnswerReleaseTiming("after_deadline");
+
+        when(courseModuleRepository.findByIdAndCourseId(101, 10)).thenReturn(Optional.of(m2));
+        when(lessonRepository.findById(502)).thenReturn(Optional.of(qLesson2));
+        when(quizRepository.save(any(Quiz.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(quizQuestionRepository.findByQuizIdOrderByOrderIndexAsc(50)).thenReturn(List.of(qq1, qq2));
+
+        QuizResponse updated = quizService.updateQuiz(owner, 50, updateReq);
+        assertEquals(50, updated.getId());
+        assertEquals(10, updated.getCourseId());
+        assertEquals(101, updated.getModuleId());
+        assertEquals("Module 2", updated.getModuleTitle());
+        assertEquals(502, updated.getLessonId());
+        assertEquals("Quiz L2", updated.getLessonTitle());
+        assertEquals(1, updated.getCreatedById());
+        assertEquals("Dr. Owner", updated.getCreatedByName());
+        assertEquals("Updated Quiz Title", updated.getTitle());
+        assertEquals("Updated description", updated.getDescription());
+        assertEquals("Read carefully", updated.getInstructions());
+        assertEquals("PUBLISHED", updated.getStatus());
+        assertEquals(new BigDecimal("10.00"), updated.getTotalMarks());
+        assertEquals(new BigDecimal("10.00"), updated.getPassingMarks());
+        assertEquals(45, updated.getTimeLimitMinutes());
+        assertEquals(2, updated.getNumberOfQuestions());
+        assertEquals(3, updated.getMaxAttempts());
+        assertEquals(from, updated.getAvailableFrom());
+        assertEquals(until, updated.getAvailableUntil());
+        assertTrue(updated.getFeedbackReleased());
+        assertTrue(updated.getNegativeMarking());
+        assertTrue(updated.getPartialMarking());
+        assertEquals(new BigDecimal("0.05"), updated.getNumericTolerance());
+        assertNotNull(updated.getMarkingRulesSummary());
+        assertTrue(updated.getIsExam());
+        assertTrue(updated.getShowCorrectAnswers());
+        assertFalse(updated.getShowFeedback());
+        assertEquals("AFTER_DEADLINE", updated.getAnswerReleaseTiming());
+        assertEquals(2, updated.getQuestionCount());
+
+        QuizQuestionResponse qResp1 = updated.getQuestions().get(0);
+        assertEquals(801, qResp1.getId());
+        assertEquals(50, qResp1.getQuizId());
+        assertEquals(701, qResp1.getQuestionId());
+        assertEquals(1, qResp1.getOrderIndex());
+        assertEquals(new BigDecimal("5.00"), qResp1.getEffectiveMarks());
+        assertEquals(new BigDecimal("1.00"), qResp1.getEffectiveNegativeMarks());
+        assertTrue(qResp1.getIsRequired());
+        assertEquals("What is JVM?", qResp1.getQuestionText());
+        assertEquals("MULTIPLE_CHOICE", qResp1.getQuestionType());
+        assertEquals("[\"A\",\"B\"]", qResp1.getOptionsJson());
+        assertEquals("A", qResp1.getCorrectAnswer());
+        assertEquals(new BigDecimal("0.01"), qResp1.getNumericalTolerance());
+        assertEquals("Exact", qResp1.getGradingRubric());
+        assertFalse(qResp1.getRequiresManualGrading());
+        assertEquals("JVM", qResp1.getTopic());
+        assertEquals("MEDIUM", qResp1.getDifficulty());
+        assertEquals("Virtual machine", qResp1.getExplanation());
+        assertTrue(qResp1.getIsBankQuestion());
+
+        // Fallback default marks/negativeMarks on qq2
+        assertEquals(new BigDecimal("5.00"), updated.getQuestions().get(1).getEffectiveMarks());
+        assertEquals(new BigDecimal("1.00"), updated.getQuestions().get(1).getEffectiveNegativeMarks());
+
+        // getMyQuizzes, getQuizzesByModule, getQuizById, getQuizQuestions
+        when(quizRepository.findByAssociatedInstructorIdAndStatus(1, QuizStatus.PUBLISHED)).thenReturn(List.of(existing));
+        when(quizRepository.findByAssociatedInstructorId(1)).thenReturn(List.of(existing));
+        assertEquals(1, quizService.getMyQuizzes(owner, "PUBLISHED").size());
+        assertEquals(1, quizService.getMyQuizzes(owner, null).size());
+
+        when(courseModuleRepository.findById(100)).thenReturn(Optional.of(module));
+        assertThrows(IllegalArgumentException.class, () -> quizService.getQuizzesByModule(owner, 20, 100));
+        when(quizRepository.findByModuleIdOrderByCreatedAtDesc(100)).thenReturn(List.of(existing));
+        assertEquals(1, quizService.getQuizzesByModule(owner, 10, 100).size());
+        assertEquals(50, quizService.getQuizById(owner, 50).getId());
+        assertEquals(2, quizService.getQuizQuestions(owner, 50).size());
+
+        // updateQuizQuestion + removeQuestionFromQuiz
+        when(quizQuestionRepository.findByIdAndQuizId(801, 50)).thenReturn(Optional.of(qq1));
+        when(quizQuestionRepository.save(any(QuizQuestion.class))).thenAnswer(inv -> inv.getArgument(0));
+        QuizQuestionRequest badOrder = new QuizQuestionRequest();
+        badOrder.setOrderIndex(0);
+        assertThrows(IllegalArgumentException.class, () -> quizService.updateQuizQuestion(owner, 50, 801, badOrder));
+
+        QuizQuestionRequest qqReq = new QuizQuestionRequest();
+        qqReq.setMarks(new BigDecimal("7.50"));
+        qqReq.setNegativeMarks(new BigDecimal("0.50"));
+        qqReq.setIsRequired(false);
+        qqReq.setOrderIndex(1);
+        QuizQuestionResponse qqUpdated = quizService.updateQuizQuestion(owner, 50, 801, qqReq);
+        assertEquals(new BigDecimal("7.50"), qqUpdated.getMarks());
+        assertFalse(qqUpdated.getIsRequired());
+
+        ApiResponse removed = quizService.removeQuestionFromQuiz(owner, 50, 801);
+        assertTrue(removed.isSuccess());
+        verify(quizQuestionRepository).delete(qq1);
+        verify(quizQuestionRepository).saveAll(argThat((Iterable<QuizQuestion> list) -> list.iterator().next().getOrderIndex() == 1));
+    }
 }
 

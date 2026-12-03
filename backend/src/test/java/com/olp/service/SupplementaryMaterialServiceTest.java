@@ -639,5 +639,75 @@ class SupplementaryMaterialServiceTest {
                 materialService.removeMaterial(instructor, 43));
         verify(materialRepository, never()).delete(any());
     }
+
+    @Test
+    void testResolveModuleAndLectureMaterialsAndProgressBranches_KillsMutants() throws IOException {
+        // Module-attached material lookup + retrieval
+        LectureMaterial modMat = new LectureMaterial(null, 200, null, 10, "Module Pack", "m.pdf", "/p/m.pdf", "pdf", "application/pdf", 250L, true);
+        modMat.setId(61);
+        modMat.setOrderIndex(1);
+        LectureMaterial deletedModMat = new LectureMaterial(null, 200, null, 10, "Deleted", "d.pdf", "/p/d.pdf", "pdf", "application/pdf", 10L, false);
+        deletedModMat.setId(62);
+        deletedModMat.setDeletedAt(java.time.LocalDateTime.now());
+
+        when(moduleRepository.findById(200)).thenReturn(Optional.of(module));
+        when(materialRepository.findById(61)).thenReturn(Optional.of(modMat));
+        assertEquals(61, materialService.getMaterialById(instructor, 61).getId());
+
+        when(materialRepository.findByModuleId(200)).thenReturn(List.of(deletedModMat, modMat));
+        List<SupplementaryMaterialResponse> modList = materialService.getMaterialsByModule(instructor, 200);
+        assertEquals(1, modList.size());
+        assertEquals("Module Pack", modList.get(0).getTitle());
+
+        // Lecture-attached material lookup + lecture progress soft-delete
+        Lecture lecture = new Lecture(course, "L1", "https://yt", "1", 1);
+        lecture.setId(500);
+        LectureMaterial lecMat = new LectureMaterial(null, null, 500, 10, "Lecture Notes", "l.pdf", "/p/l.pdf", "pdf", "application/pdf", 300L, false);
+        lecMat.setId(63);
+        when(lectureRepository.findById(500)).thenReturn(Optional.of(lecture));
+        when(materialRepository.findById(63)).thenReturn(Optional.of(lecMat));
+        when(lectureProgressRepository.existsByLectureId(500)).thenReturn(true);
+        when(materialRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ContentRemovalResponse lecRemoval = materialService.removeMaterial(instructor, 63);
+        assertTrue(lecRemoval.isSoftDeleted());
+        assertNotNull(lecMat.getDeletedAt());
+
+        // Orphan material throws ResourceNotFoundException
+        LectureMaterial orphanMat = new LectureMaterial(null, null, null, 10, "Orphan", "o.pdf", "/p/o.pdf", "pdf", "application/pdf", 10L, false);
+        orphanMat.setId(64);
+        when(materialRepository.findById(64)).thenReturn(Optional.of(orphanMat));
+        assertThrows(ResourceNotFoundException.class, () -> materialService.getMaterialById(instructor, 64));
+
+        // Lesson material with lecture progress on lessonId + criteria lookup exception graceful fallback
+        LectureMaterial lMat = new LectureMaterial(400, null, null, 10, "Sheet", "s.pdf", "/p/s.pdf", "pdf", "application/pdf", 100L, false);
+        lMat.setId(65);
+        when(materialRepository.findById(65)).thenReturn(Optional.of(lMat));
+        when(lessonRepository.findById(400)).thenReturn(Optional.of(lesson));
+        when(lessonProgressRepository.existsByLessonId(400)).thenReturn(false);
+        when(lectureProgressRepository.existsByLectureId(400)).thenReturn(true);
+        when(courseCompletionCriteriaRepository.findByCourseId(100)).thenThrow(new RuntimeException("db timeout"));
+
+        ContentRemovalResponse lRemoval = materialService.removeMaterial(instructor, 65);
+        assertTrue(lRemoval.isSoftDeleted());
+        assertFalse(lRemoval.isCriteriaWarning());
+
+        // replaceMaterialFile asserts updated fields & verifies delete+store+save
+        LectureMaterial repMat = new LectureMaterial(400, null, null, 10, "Old", "old.pdf", "/p/old.pdf", "pdf", "application/pdf", 100L, false);
+        repMat.setId(66);
+        when(materialRepository.findById(66)).thenReturn(Optional.of(repMat));
+        MockMultipartFile replacement = new MockMultipartFile("file", "new-slides.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "hello".getBytes());
+        when(virusScanner.scan(any(InputStream.class), eq("new-slides.docx"))).thenReturn(VirusScanner.ScanResult.clean());
+        when(materialStorageService.storeMaterial(replacement)).thenReturn("/p/new-slides.docx");
+
+        SupplementaryMaterialResponse replaced = materialService.replaceMaterialFile(instructor, 66, replacement);
+        assertEquals("/p/new-slides.docx", repMat.getFileUrl());
+        assertEquals("new-slides.docx", replaced.getOriginalFilename());
+        assertEquals("docx", replaced.getFileType());
+        assertEquals(5L, replaced.getFileSizeBytes());
+        assertNotNull(repMat.getUpdatedAt());
+        verify(materialStorageService).deleteMaterialFile("/p/old.pdf");
+    }
 }
 

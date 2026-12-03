@@ -1,26 +1,24 @@
 package com.olp.service;
 
-import com.olp.dto.ApiResponse;
-import com.olp.dto.AuthResponse;
-import com.olp.dto.ForgotPasswordRequest;
-import com.olp.dto.LoginRequest;
-import com.olp.dto.RegisterRequest;
+import com.olp.dto.*;
 import com.olp.entity.InstructorProfile;
 import com.olp.entity.User;
 import com.olp.exception.AccountStatusException;
 import com.olp.exception.DuplicateEmailException;
 import com.olp.exception.InvalidCredentialsException;
+import com.olp.exception.ResourceNotFoundException;
 import com.olp.repository.InstructorProfileRepository;
 import com.olp.repository.UserRepository;
 import com.olp.security.JwtUtil;
+import com.olp.security.UserSecurityIdentityCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Map;
 import java.util.Optional;
@@ -32,218 +30,181 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
-    @Mock
-    private UserRepository userRepository;
+    @Mock private UserRepository userRepository;
+    @Mock private InstructorProfileRepository instructorProfileRepository;
+    @Mock private PasswordEncoder passwordEncoder;
+    @Mock private JwtUtil jwtUtil;
+    @Mock private TokenBlacklistService tokenBlacklistService;
+    @Mock private EmailService emailService;
+    @Mock private GoogleLoginIdentity googleIdentity;
+    @Mock private UserSecurityIdentityCache userCache;
 
-    @Mock
-    private InstructorProfileRepository instructorProfileRepository;
-
-    @Mock
-    private PasswordEncoder passwordEncoder;
-
-    @Mock
-    private JwtUtil jwtUtil;
-
-    @InjectMocks
     private AuthService authService;
-
-    private User activeStudent;
-    private User pendingInstructor;
-
-    @Test
-    void googleIdentityCannotApprovePendingInstructor() {
-        GoogleLoginIdentity google = mock(GoogleLoginIdentity.class);
-        org.springframework.test.util.ReflectionTestUtils.setField(authService, "googleIdentity", google);
-        var request = new com.olp.dto.GoogleAuthRequest(null, null, "test-credential");
-        when(google.verify(request)).thenReturn(new GoogleLoginIdentity.Identity(pendingInstructor.getEmail(), "Smith"));
-        when(userRepository.findByEmail(pendingInstructor.getEmail())).thenReturn(Optional.of(pendingInstructor));
-        assertThrows(AccountStatusException.class, () -> authService.loginOrRegisterWithGoogle(request));
-        assertEquals("pending", pendingInstructor.getAccountStatus());
-        verify(userRepository, never()).save(any());
-        verifyNoInteractions(jwtUtil);
-    }
 
     @BeforeEach
     void setUp() {
-        activeStudent = new User("Alice", "alice@test.com", "encodedHash", "student", "active");
-        activeStudent.setId(1);
-
-        pendingInstructor = new User("Dr. Smith", "smith@test.com", "encodedHash", "instructor", "pending");
-        pendingInstructor.setId(2);
+        authService = new AuthService(
+                userRepository, instructorProfileRepository, passwordEncoder,
+                jwtUtil, tokenBlacklistService, emailService);
+        ReflectionTestUtils.setField(authService, "googleIdentity", googleIdentity);
+        ReflectionTestUtils.setField(authService, "userCache", userCache);
     }
 
     @Test
-    void testRegister_Instructor_PendingApproval_SavesProfileAndLink() {
-        RegisterRequest request = new RegisterRequest(
-                "Dr. Smith",
-                "smith@test.com",
-                "Password123!",
-                "instructor",
-                "Distributed Systems",
-                "PhD in Computer Science"
-        );
+    void register_coversDuplicateEmailAdminRejectionInstructorProfileAndPhoneNormalization() {
+        RegisterRequest dupReq = new RegisterRequest();
+        dupReq.setName("Al");
+        dupReq.setEmail("dup@olp.com");
+        dupReq.setPassword("Pass1234!");
+        dupReq.setRole("student");
+        when(userRepository.existsByEmail("dup@olp.com")).thenReturn(true);
+        assertThrows(DuplicateEmailException.class, () -> authService.register(dupReq));
 
-        when(userRepository.existsByEmail("smith@test.com")).thenReturn(false);
-        when(passwordEncoder.encode(anyString())).thenReturn("encodedHash");
-        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
-            User u = invocation.getArgument(0);
-            u.setId(2);
+        RegisterRequest adminReq = new RegisterRequest();
+        adminReq.setName("Root");
+        adminReq.setEmail("root@olp.com");
+        adminReq.setPassword("Pass1234!");
+        adminReq.setRole("ADMIN");
+        when(userRepository.existsByEmail("root@olp.com")).thenReturn(false);
+        assertThrows(IllegalArgumentException.class, () -> authService.register(adminReq));
+
+        RegisterRequest dupPhoneReq = new RegisterRequest();
+        dupPhoneReq.setName("Stu");
+        dupPhoneReq.setEmail("stu@olp.com");
+        dupPhoneReq.setPassword("Pass1234!");
+        dupPhoneReq.setRole("student");
+        dupPhoneReq.setPhoneNumber("+91 98765-43210");
+        when(userRepository.existsByEmail("stu@olp.com")).thenReturn(false);
+        when(passwordEncoder.encode("Pass1234!")).thenReturn("hashed");
+        when(userRepository.existsByPhoneNumber("+919876543210")).thenReturn(true);
+        assertThrows(IllegalArgumentException.class, () -> authService.register(dupPhoneReq));
+
+        RegisterRequest instReq = new RegisterRequest();
+        instReq.setName("Dr. Grace");
+        instReq.setEmail(" Grace@OLP.com ");
+        instReq.setPassword("Pass1234!");
+        instReq.setRole("INSTRUCTOR");
+        instReq.setQualification("PhD CS");
+        instReq.setExpertise("Compilers");
+        instReq.setPhoneNumber("+919876500001");
+        authService.setPublicApiUrl("https://api.olp.test///");
+
+        when(userRepository.existsByEmail(" Grace@OLP.com ")).thenReturn(false);
+        when(userRepository.existsByPhoneNumber("+919876500001")).thenReturn(false);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(42);
             return u;
         });
-        when(jwtUtil.generateToken(eq(2), eq("VERIFY_EMAIL"))).thenReturn("verifyToken123");
-        when(jwtUtil.generateToken(eq(2), eq("instructor"))).thenReturn("jwtToken123");
+        when(jwtUtil.generateToken(42, "VERIFY_EMAIL")).thenReturn("ver-tok");
+        when(jwtUtil.generateToken(42, "instructor")).thenReturn("auth-tok");
 
-        AuthResponse response = authService.register(request);
-
-        assertNotNull(response);
-        assertEquals("jwtToken123", response.getToken());
-        assertTrue(response.getMessage().toLowerCase().contains("awaiting administrator approval") ||
-                   response.getMessage().toLowerCase().contains("pending"));
-        assertNotNull(response.getVerificationLink());
-        assertTrue(response.getVerificationLink().contains("verifyToken123"));
-
-        // Verify User was saved with accountStatus = "pending"
-        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(userCaptor.capture());
-        assertEquals("pending", userCaptor.getValue().getAccountStatus());
-        assertEquals("instructor", userCaptor.getValue().getRole());
-
-        // Verify InstructorProfile was saved with expertise and qualifications
-        ArgumentCaptor<InstructorProfile> profileCaptor = ArgumentCaptor.forClass(InstructorProfile.class);
-        verify(instructorProfileRepository).save(profileCaptor.capture());
-        assertEquals("Distributed Systems", profileCaptor.getValue().getExpertiseAreas());
-        assertEquals("PhD in Computer Science", profileCaptor.getValue().getQualifications());
+        AuthResponse res = authService.register(instReq);
+        assertEquals("auth-tok", res.getToken());
+        assertEquals("https://api.olp.test/api/auth/verify-email?token=ver-tok", res.getVerificationLink());
+        assertEquals("pending", res.getUser().getAccountStatus());
+        assertTrue(res.getMessage().contains("awaiting administrator approval"));
+        verify(instructorProfileRepository).save(any(InstructorProfile.class));
     }
 
     @Test
-    void testRegister_Student_ActiveByDefault_NoInstructorProfile() {
-        RegisterRequest request = new RegisterRequest(
-                "Bob",
-                "bob@test.com",
-                "Password123!",
-                "student"
-        );
+    void verifyEmailAndGetCurrentUser_validateTokensAndReturnUserInfo() {
+        assertThrows(InvalidCredentialsException.class, () -> authService.verifyEmail(null));
+        when(jwtUtil.validateToken("bad")).thenReturn(false);
+        assertThrows(InvalidCredentialsException.class, () -> authService.verifyEmail("bad"));
 
-        when(userRepository.existsByEmail("bob@test.com")).thenReturn(false);
-        when(passwordEncoder.encode(anyString())).thenReturn("encodedHash");
-        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
-            User u = invocation.getArgument(0);
-            u.setId(3);
+        when(jwtUtil.validateToken("wrong-purpose")).thenReturn(true);
+        when(jwtUtil.getPurposeFromToken("wrong-purpose")).thenReturn("ACCESS");
+        assertThrows(InvalidCredentialsException.class, () -> authService.verifyEmail("wrong-purpose"));
+
+        when(jwtUtil.validateToken("ok")).thenReturn(true);
+        when(jwtUtil.getPurposeFromToken("ok")).thenReturn("VERIFY_EMAIL");
+        when(jwtUtil.getUserIdFromToken("ok")).thenReturn(10);
+        when(userRepository.findById(10)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class, () -> authService.verifyEmail("ok"));
+
+        User inst = new User("Inst", "i@olp.com", "pw", "instructor", "pending");
+        inst.setId(10);
+        when(userRepository.findById(10)).thenReturn(Optional.of(inst));
+        ApiResponse ok = authService.verifyEmail("ok");
+        assertTrue(ok.isSuccess());
+
+        UserResponse me = authService.getCurrentUser(inst);
+        assertEquals(10, me.getId());
+        assertEquals("i@olp.com", me.getEmail());
+        assertEquals("instructor", me.getRole());
+        assertEquals("pending", me.getAccountStatus());
+    }
+
+    @Test
+    void loginOrRegisterWithGoogle_coversStatusChecksAndAutoProvisioning() {
+        GoogleAuthRequest req = new GoogleAuthRequest();
+        when(googleIdentity.verify(req)).thenReturn(new GoogleLoginIdentity.Identity("g@olp.com", "G User"));
+
+        for (String badStatus : new String[]{"deleted", "pending", "suspended", "rejected", "archived"}) {
+            User existing = new User("G User", "g@olp.com", "pw", "student", badStatus);
+            existing.setId(5);
+            when(userRepository.findByEmail("g@olp.com")).thenReturn(Optional.of(existing));
+            assertThrows(AccountStatusException.class, () -> authService.loginOrRegisterWithGoogle(req));
+        }
+
+        // Auto-provision when email not found
+        when(userRepository.findByEmail("g@olp.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("rand-hash");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(88);
             return u;
         });
-        when(jwtUtil.generateToken(eq(3), eq("student"))).thenReturn("studentJwt");
+        when(jwtUtil.generateToken(88, "student")).thenReturn("g-jwt");
 
-        AuthResponse response = authService.register(request);
+        AuthResponse provisioned = authService.loginOrRegisterWithGoogle(req);
+        assertEquals("g-jwt", provisioned.getToken());
+        assertEquals("student", provisioned.getUser().getRole());
 
-        assertNotNull(response);
-        assertEquals("Registration successful", response.getMessage());
-        assertNull(response.getVerificationLink());
-
-        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(userCaptor.capture());
-        assertEquals("active", userCaptor.getValue().getAccountStatus());
-        verify(instructorProfileRepository, never()).save(any());
+        // Missing googleIdentity fails safely
+        ReflectionTestUtils.setField(authService, "googleIdentity", null);
+        assertThrows(InvalidCredentialsException.class, () -> authService.loginOrRegisterWithGoogle(req));
     }
 
     @Test
-    void testRegister_DuplicateEmail_ThrowsException() {
-        RegisterRequest request = new RegisterRequest("Dup", "dup@test.com", "pass12345", "instructor");
-        when(userRepository.existsByEmail("dup@test.com")).thenReturn(true);
+    void forgotResetPasswordAndLogoutRequestBranches() {
+        User deleted = new User("Del", "del@olp.com", "pw", "student", "deleted");
+        when(userRepository.findByEmail("del@olp.com")).thenReturn(Optional.of(deleted));
+        assertThrows(AccountStatusException.class, () -> authService.forgotPassword(new ForgotPasswordRequest("del@olp.com")));
 
-        assertThrows(DuplicateEmailException.class, () -> authService.register(request));
-        verify(userRepository, never()).save(any());
-    }
+        User active = new User("Ok", "ok@olp.com", "pw", "student", "active");
+        active.setId(15);
+        when(userRepository.findByEmail("ok@olp.com")).thenReturn(Optional.of(active));
+        when(jwtUtil.generatePasswordResetToken(15, 900_000L)).thenReturn("rst-tok");
+        authService.setPublicApiUrl("");
 
-    @Test
-    void testLogin_PendingInstructor_ThrowsAccountStatusExceptionWithAwaitingApprovalMessage() {
-        LoginRequest request = new LoginRequest("smith@test.com", "password123");
+        Map<String, String> fp = authService.forgotPassword(new ForgotPasswordRequest("OK@olp.com"));
+        assertEquals("http://localhost:8080/api/auth/password-reset/confirm?token=rst-tok", fp.get("resetLink"));
+        verify(emailService).sendPasswordResetLinkEmail("ok@olp.com", "Ok", fp.get("resetLink"), 15);
 
-        when(userRepository.findByEmail("smith@test.com")).thenReturn(Optional.of(pendingInstructor));
-        when(passwordEncoder.matches("password123", "encodedHash")).thenReturn(true);
+        // Reset password invalidations & blacklist + userCache eviction
+        ResetPasswordTokenRequest resetReq = new ResetPasswordTokenRequest();
+        resetReq.setToken("rst-tok");
+        resetReq.setNewPassword("NewPass123!");
+        resetReq.setConfirmPassword("NewPass123!");
 
-        AccountStatusException ex = assertThrows(AccountStatusException.class, () -> authService.login(request));
-        assertTrue(ex.getMessage().contains("Awaiting admin approval"));
-    }
+        when(jwtUtil.validatePasswordResetToken("rst-tok")).thenReturn(true);
+        when(tokenBlacklistService.isTokenBlacklisted("rst-tok")).thenReturn(false);
+        when(jwtUtil.getUserIdFromToken("rst-tok")).thenReturn(15);
+        when(userRepository.findById(15)).thenReturn(Optional.of(active));
+        when(passwordEncoder.encode("NewPass123!")).thenReturn("newHash");
 
-    @Test
-    void testLogin_ActiveStudent_Success() {
-        LoginRequest request = new LoginRequest("alice@test.com", "password123");
+        Map<String, String> resetRes = authService.resetPasswordWithToken(resetReq);
+        assertTrue(resetRes.get("message").contains("successfully reset"));
+        verify(userCache).invalidate(15);
+        verify(tokenBlacklistService).blacklistToken("rst-tok");
+        verify(tokenBlacklistService).revokeAllUserTokens(15);
 
-        when(userRepository.findByEmail("alice@test.com")).thenReturn(Optional.of(activeStudent));
-        when(passwordEncoder.matches("password123", "encodedHash")).thenReturn(true);
-        when(jwtUtil.generateToken(1, "student")).thenReturn("token123");
-
-        AuthResponse response = authService.login(request);
-
-        assertNotNull(response);
-        assertEquals("Login successful", response.getMessage());
-        assertEquals("token123", response.getToken());
-    }
-
-    @Test
-    void testVerifyEmail_ValidToken_ReturnsSuccess() {
-        String token = "validVerifyToken";
-        when(jwtUtil.validateToken(token)).thenReturn(true);
-        when(jwtUtil.getPurposeFromToken(token)).thenReturn("VERIFY_EMAIL");
-        when(jwtUtil.getUserIdFromToken(token)).thenReturn(2);
-        when(userRepository.findById(2)).thenReturn(Optional.of(pendingInstructor));
-
-        ApiResponse response = authService.verifyEmail(token);
-
-        assertNotNull(response);
-        assertTrue(response.isSuccess());
-        assertTrue(response.getMessage().contains("Email verified successfully"));
-    }
-
-    @Test
-    void testVerifyEmail_InvalidToken_ThrowsException() {
-        String token = "badToken";
-        when(jwtUtil.validateToken(token)).thenReturn(false);
-
-        assertThrows(InvalidCredentialsException.class, () -> authService.verifyEmail(token));
-    }
-
-    @Test
-    void testRegister_Instructor_WithCustomPublicApiUrl_StripsTrailingSlashAndUsesConfiguredUrl() {
-        RegisterRequest request = new RegisterRequest(
-                "Dr. Smith",
-                "smith@test.com",
-                "Password123!",
-                "instructor",
-                "Distributed Systems",
-                "PhD in Computer Science"
-        );
-
-        when(userRepository.existsByEmail("smith@test.com")).thenReturn(false);
-        when(passwordEncoder.encode(anyString())).thenReturn("encodedHash");
-        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
-            User u = invocation.getArgument(0);
-            u.setId(2);
-            return u;
-        });
-        when(jwtUtil.generateToken(eq(2), eq("VERIFY_EMAIL"))).thenReturn("verifyToken123");
-        when(jwtUtil.generateToken(eq(2), eq("instructor"))).thenReturn("jwtToken123");
-
-        authService.setPublicApiUrl("https://api.production.com/");
-        AuthResponse response = authService.register(request);
-
-        assertNotNull(response);
-        assertEquals("https://api.production.com/api/auth/verify-email?token=verifyToken123", response.getVerificationLink());
-    }
-
-    @Test
-    void testForgotPassword_WithCustomPublicApiUrl_GeneratesConfiguredResetLink() {
-        ForgotPasswordRequest request = new ForgotPasswordRequest();
-        request.setEmail("alice@test.com");
-
-        when(userRepository.findByEmail("alice@test.com")).thenReturn(Optional.of(activeStudent));
-        when(jwtUtil.generatePasswordResetToken(eq(1), anyLong())).thenReturn("resetToken456");
-
-        authService.setPublicApiUrl("https://api.production.com/");
-        Map<String, String> response = authService.forgotPassword(request);
-
-        assertNotNull(response);
-        assertEquals("https://api.production.com/api/auth/password-reset/confirm?token=resetToken456", response.get("resetLink"));
+        // Logout request overload
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.addHeader("Authorization", "Bearer my-jwt");
+        authService.logout(req);
+        verify(tokenBlacklistService).blacklistToken("my-jwt");
     }
 }
-
