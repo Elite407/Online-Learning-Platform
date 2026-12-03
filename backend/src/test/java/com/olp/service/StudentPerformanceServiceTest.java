@@ -127,4 +127,73 @@ class StudentPerformanceServiceTest {
         assertEquals(75.0,points.get(0).runningAveragePercentage());
         assertEquals(77.5,points.get(1).runningAveragePercentage());
     }
+
+    @Test
+    void coversAssignmentsTopicsFromExamsEnrollmentFilterOverviewAndResolveStudent() {
+        // resolveStudent by email String + not found
+        when(users.findByEmail("stu@olp.com")).thenReturn(Optional.of(student()));
+        User resolved = service.resolveStudent(new UsernamePasswordAuthenticationToken("stu@olp.com", "pw", List.of()));
+        assertEquals(5, resolved.getId());
+        when(users.findByEmail("missing@olp.com")).thenReturn(Optional.empty());
+        assertThrows(com.olp.exception.InvalidCredentialsException.class,
+                () -> service.resolveStudent(new UsernamePasswordAuthenticationToken("missing@olp.com", "pw", List.of())));
+
+        // Empty overview returns null completionAverage
+        when(read.enrollments(5)).thenReturn(List.of());
+        emptyHistory();
+        Overview emptyOv = service.overview(student());
+        assertEquals(0, emptyOv.enrolledCourseCount());
+        assertNull(emptyOv.averageCourseCompletionPercentage());
+
+        // Visible assignment + invisible assignments (unpublished, withheld, null marks)
+        Course c1 = course();
+        Course c2 = new Course(); c2.setId(99); c2.setTitle("Other");
+        Assignment a1 = new Assignment(); a1.setId(70); a1.setCourse(c1); a1.setTitle("HW1");
+        a1.setMaxMarks(new BigDecimal("50")); a1.setResultsPublished(true); a1.setResultsWithheld(false);
+        AssignmentSubmission subVisible = new AssignmentSubmission();
+        subVisible.setId(801); subVisible.setAssignment(a1); subVisible.setAwardedMarks(new BigDecimal("45"));
+        subVisible.setSubmittedAt(LocalDateTime.of(2026, 11, 5, 12, 0)); subVisible.setIsPublished(true);
+
+        AssignmentSubmission subWithheld = new AssignmentSubmission();
+        Assignment aWithheld = new Assignment(); aWithheld.setId(71); aWithheld.setCourse(c1); aWithheld.setResultsPublished(true); aWithheld.setResultsWithheld(true);
+        subWithheld.setId(802); subWithheld.setAssignment(aWithheld); subWithheld.setAwardedMarks(new BigDecimal("10"));
+        subWithheld.setSubmittedAt(LocalDateTime.of(2026, 11, 5, 12, 0)); subWithheld.setIsPublished(true);
+
+        Assignment aOther = new Assignment(); aOther.setId(72); aOther.setCourse(c2); aOther.setTitle("HW2");
+        aOther.setMaxMarks(new BigDecimal("20")); aOther.setResultsPublished(true); aOther.setResultsWithheld(false);
+        AssignmentSubmission subOtherCourse = new AssignmentSubmission();
+        subOtherCourse.setId(803); subOtherCourse.setAssignment(aOther); subOtherCourse.setAwardedMarks(new BigDecimal("20"));
+        subOtherCourse.setSubmittedAt(LocalDateTime.of(2026, 11, 6, 12, 0)); subOtherCourse.setIsPublished(true);
+
+        when(read.existsByStudentIdAndCourseId(5, 22)).thenReturn(true);
+        when(read.exams(5)).thenReturn(List.of(examAttempt(true)));
+        when(read.quizzes(5)).thenReturn(List.of(quizAttempt(true)));
+        when(read.assignments(5)).thenReturn(List.of(subVisible, subWithheld, subOtherCourse));
+
+        List<Result> filtered = service.history(student(), 22);
+        assertEquals(3, filtered.size()); // exam + quiz + HW1, excluding withheld and c2
+        assertTrue(filtered.stream().anyMatch(r -> "ASSIGNMENT".equals(r.type()) && r.percentage() == 90.0));
+
+        // practiceTopics pulling from ExamAttemptAnswer + ExamQuestion & threshold check (>= 60 -> needsPractice=false)
+        Question qExamGood = new Question(); qExamGood.setId(301); qExamGood.setTopic("TCP"); qExamGood.setDefaultMarks(new BigDecimal("10"));
+        ExamAttemptAnswer eAnsGood = new ExamAttemptAnswer(examAttempt(true), qExamGood, "ans", LocalDateTime.now());
+        eAnsGood.setMarksAwarded(new BigDecimal("8"));
+        ExamQuestion eq = new ExamQuestion(); eq.setQuestion(qExamGood); eq.setMarks(new BigDecimal("10"));
+
+        Question qExamLow = new Question(); qExamLow.setId(302); qExamLow.setTopic("UDP"); qExamLow.setDefaultMarks(new BigDecimal("10"));
+        ExamAttemptAnswer eAnsLow = new ExamAttemptAnswer(examAttempt(true), qExamLow, "ans", LocalDateTime.now());
+        eAnsLow.setMarksAwarded(new BigDecimal("4"));
+
+        when(quizAnswers.findByAttemptId(55)).thenReturn(List.of());
+        when(examAnswers.findAnswers(56)).thenReturn(List.of(eAnsGood, eAnsLow));
+        when(examQuestions.findByExamIdAndQuestionId(13, 301)).thenReturn(Optional.of(eq));
+        when(examQuestions.findByExamIdAndQuestionId(13, 302)).thenReturn(Optional.empty()); // fallback to defaultMarks
+
+        List<Topic> allTopics = service.topics(student(), 22);
+        assertEquals(2, allTopics.size());
+        assertEquals("UDP", allTopics.get(0).topic()); // 40.0 < 60
+        assertTrue(allTopics.get(0).needsPractice());
+        assertEquals("TCP", allTopics.get(1).topic()); // 80.0 >= 60
+        assertFalse(allTopics.get(1).needsPractice());
+    }
 }

@@ -378,4 +378,74 @@ class ReportedQuestionAlertServiceTest {
 
         assertThrows(InvalidCredentialsException.class, () -> service.resolveUser(null));
     }
+
+    @Test
+    @DisplayName("Kills remaining mutants across reportQuestion reopening, inbox mapping, and assessment titles")
+    void testReportQuestionReopenSecondStudentAndInboxFields_KillsMutants() {
+        User student2 = new User();
+        student2.setId(88);
+        student2.setEmail("bob@example.com");
+        student2.setName("Bob");
+        student2.setRole("STUDENT");
+
+        Quiz qz = new Quiz();
+        qz.setId(401);
+        qz.setTitle("Algebra Quiz");
+        qz.setCourse(course);
+        Question question = new Question();
+        question.setId(501);
+        question.setCourse(course);
+        question.setQuestionText("What is 2+2?");
+
+        ReportedQuestion dismissed = new ReportedQuestion(AssessmentType.QUIZ, 401, 501, course);
+        dismissed.setId(77);
+        dismissed.setStatus(ReportedQuestionStatus.DISMISSED);
+        dismissed.setReportCount(1);
+        dismissed.setFirstReportedAt(LocalDateTime.ofInstant(fixedInstant, zoneId).minusDays(1));
+        dismissed.setEscalateAt(LocalDateTime.ofInstant(fixedInstant, zoneId).plusHours(24));
+
+        when(quizRepository.findById(401)).thenReturn(Optional.of(qz));
+        when(questionRepository.findById(501)).thenReturn(Optional.of(question));
+        when(reportedQuestionRepository.findByAssessmentTypeAndAssessmentIdAndQuestionId(AssessmentType.QUIZ, 401, 501))
+                .thenReturn(Optional.of(dismissed));
+        when(studentQuestionReportRepository.findByReportedQuestionIdAndStudentId(77, 88))
+                .thenReturn(Optional.empty());
+        when(reportedQuestionRepository.save(any(ReportedQuestion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(studentQuestionReportRepository.save(any(StudentQuestionReport.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ReportedQuestionInboxResponse res = service.reportQuestion(
+                student2, AssessmentType.QUIZ, 401, 501,
+                new QuestionReportRequest("Wrong answer", "Key is off", 900));
+
+        assertEquals(2, res.getReportCount());
+        assertEquals(ReportedQuestionStatus.PENDING, res.getStatus());
+        assertEquals(AssessmentType.QUIZ, res.getAssessmentType());
+        assertEquals(401, res.getAssessmentId());
+        assertEquals("Algebra Quiz", res.getAssessmentTitle());
+        assertEquals(501, res.getQuestionId());
+        assertEquals("What is 2+2?", res.getQuestionText());
+        assertEquals(course.getId(), res.getCourseId());
+        assertEquals(course.getTitle(), res.getCourseTitle());
+        assertEquals("Wrong answer", res.getLatestReason());
+        assertEquals("Key is off", res.getLatestExplanation());
+        assertEquals("/instructor/reported-questions/77", res.getReviewLink());
+        assertNotNull(res.getFirstReportedAt());
+        assertNotNull(res.getLastReportedAt());
+        assertNotNull(res.getEscalateAt());
+        assertFalse(res.getEscalatedToAdmin());
+
+        verify(studentQuestionReportRepository).save(argThat(sqr ->
+                sqr.getReportedAt() != null && "Wrong answer".equals(sqr.getReason())));
+        verify(eventPublisher, atLeastOnce()).publishEvent(any(QuestionReportedEvent.class));
+        verify(eventPublisher, atLeastOnce()).publishEvent(any(QuestionReportNotificationEvent.class));
+
+        // ASSIGNMENT title fallback
+        ReportedQuestion asgRq = new ReportedQuestion(AssessmentType.ASSIGNMENT, 700, 501, course);
+        asgRq.setId(78);
+        when(reportedQuestionRepository.findByCourseId(course.getId())).thenReturn(List.of(asgRq));
+        when(courseRepository.findById(course.getId())).thenReturn(Optional.of(course));
+        List<ReportedQuestionInboxResponse> asgInbox = service.getInstructorInbox(primaryInstructor, course.getId(), null);
+        assertEquals(1, asgInbox.size());
+        assertEquals("ASSIGNMENT #700", asgInbox.get(0).getAssessmentTitle());
+    }
 }

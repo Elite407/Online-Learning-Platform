@@ -1,6 +1,7 @@
 package com.olp.service;
 
 import com.olp.dto.ApiResponse;
+import com.olp.dto.QuestionBankFilterRequest;
 import com.olp.dto.QuestionEvaluationRequest;
 import com.olp.dto.QuestionEvaluationResult;
 import com.olp.dto.QuestionRequest;
@@ -358,6 +359,107 @@ class QuestionServiceTest {
         assertNotNull(res);
         assertEquals(EvaluationStatus.CORRECT, res.getStatus());
         assertEquals(new BigDecimal("5.00"), res.getAwardedMarks());
+    }
+
+    @Test
+    void testGetQuestionsUpdateVersioningAndBankSearch_KillsFilterAndMappingMutants() {
+        Question qMcq = new Question(course, owner, "Explain QuickSort", QuestionType.MULTIPLE_CHOICE,
+                "[\"O(n log n)\",\"O(n^2)\"]", "O(n log n)", new BigDecimal("4.00"), new BigDecimal("1.00"));
+        qMcq.setId(601);
+        qMcq.setTopic("Sorting");
+        qMcq.setDifficulty("MEDIUM");
+        qMcq.setExplanation("Average complexity divide and conquer");
+        qMcq.setIsBankQuestion(true);
+        qMcq.setOrigin("MANUAL");
+        qMcq.setTags("algorithms,sorting");
+        qMcq.setVersion(1);
+        qMcq.setIsLatest(true);
+
+        Question qMs = new Question(course, owner, "Select balanced trees", QuestionType.MULTIPLE_SELECT,
+                "[\"AVL\",\"Red-Black\",\"LinkedList\"]", "[\"AVL\",\"Red-Black\"]",
+                new BigDecimal("6.00"), BigDecimal.ZERO);
+        qMs.setId(602);
+        qMs.setTopic("Trees");
+        qMs.setDifficulty("HARD");
+        qMs.setTags("trees,avl");
+        qMs.setRequiresManualGrading(true);
+
+        when(courseRepository.findById(10)).thenReturn(Optional.of(course));
+        when(questionRepository.findByCourseIdOrderByCreatedAtDesc(10)).thenReturn(List.of(qMcq, qMs));
+        when(questionRepository.findAccessibleByInstructorId(1)).thenReturn(List.of(qMcq, qMs));
+
+        // getQuestions with and without filters
+        List<QuestionResponse> filteredMcq = questionService.getQuestions(owner, 10, "MULTIPLE_CHOICE", false);
+        assertEquals(1, filteredMcq.size());
+        QuestionResponse rMcq = filteredMcq.get(0);
+        assertEquals(10, rMcq.getCourseId());
+        assertEquals("Algorithms", rMcq.getCourseTitle());
+        assertEquals(1, rMcq.getCreatedById());
+        assertEquals("Dr. Owner", rMcq.getCreatedByName());
+        assertEquals(List.of("O(n log n)", "O(n^2)"), rMcq.getOptions());
+        assertEquals("Sorting", rMcq.getTopic());
+        assertEquals("MEDIUM", rMcq.getDifficulty());
+        assertTrue(rMcq.getIsBankQuestion());
+        assertEquals("MANUAL", rMcq.getOrigin());
+        assertEquals("algorithms,sorting", rMcq.getTags());
+        assertEquals(1, rMcq.getVersion());
+        assertTrue(rMcq.getIsLatest());
+
+        List<QuestionResponse> manualOnly = questionService.getQuestions(owner, null, null, true);
+        assertEquals(1, manualOnly.size());
+        assertEquals(List.of("AVL", "Red-Black"), manualOnly.get(0).getCorrectAnswers());
+
+        // searchQuestionBank across every filter combination + search in explanation/tags/topic/text
+        QuestionBankFilterRequest filter = new QuestionBankFilterRequest();
+        filter.setBankOnly(true);
+        filter.setIsLatest(true);
+        filter.setTopic("sort");
+        filter.setDifficulty("medium");
+        filter.setQuestionType("MULTIPLE_CHOICE");
+        filter.setOrigin("manual");
+        filter.setTag("algorithms");
+        filter.setSearch("divide and conquer");
+        when(questionRepository.findBankQuestionsAccessibleByInstructorId(1)).thenReturn(List.of(qMcq, qMs));
+        assertEquals(1, questionService.searchQuestionBank(owner, filter).size());
+
+        // Non-matching tag & search filters exclude items
+        QuestionBankFilterRequest missTag = new QuestionBankFilterRequest();
+        missTag.setCourseId(10);
+        missTag.setTag("graphs");
+        assertTrue(questionService.searchQuestionBank(owner, missTag).isEmpty());
+
+        // updateQuestion (unversioned in-place vs versioned when used in published quiz)
+        QuestionRequest updReq = new QuestionRequest();
+        updReq.setQuestionText("Updated QuickSort Question");
+        updReq.setQuestionType("MULTIPLE_CHOICE");
+        updReq.setOptions(List.of("A", "B"));
+        updReq.setCorrectAnswer("A");
+        updReq.setDefaultMarks(new BigDecimal("5.00"));
+        updReq.setNegativeMarks(new BigDecimal("1.00"));
+        updReq.setTopic("DivideConquer");
+        updReq.setDifficulty("HARD");
+        updReq.setExplanation("Updated exp");
+        updReq.setIsBankQuestion(false);
+        updReq.setOrigin("IMPORTED");
+        updReq.setTags("dc");
+
+        when(questionRepository.findByIdWithDetails(601)).thenReturn(Optional.of(qMcq));
+        when(quizQuestionRepository.isQuestionUsedInPublishedQuiz(601)).thenReturn(false);
+        when(questionRepository.save(any(Question.class))).thenAnswer(inv -> inv.getArgument(0));
+        QuestionResponse updatedInPlace = questionService.updateQuestion(owner, 601, updReq);
+        assertEquals("DivideConquer", updatedInPlace.getTopic());
+        assertEquals("HARD", updatedInPlace.getDifficulty());
+        assertEquals("Updated exp", updatedInPlace.getExplanation());
+        assertFalse(updatedInPlace.getIsBankQuestion());
+        assertEquals("IMPORTED", updatedInPlace.getOrigin());
+        assertEquals("dc", updatedInPlace.getTags());
+
+        // Used in published quiz -> spawns version 2 and marks version 1 not latest
+        when(quizQuestionRepository.isQuestionUsedInPublishedQuiz(601)).thenReturn(true);
+        QuestionResponse versioned = questionService.updateQuestion(owner, 601, updReq);
+        assertFalse(qMcq.getIsLatest());
+        assertEquals(2, versioned.getVersion());
+        assertEquals(601, versioned.getParentQuestionId());
     }
 }
 

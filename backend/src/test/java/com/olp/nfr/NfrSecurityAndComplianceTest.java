@@ -5,10 +5,14 @@ import com.olp.controller.MediaStreamController;
 import com.olp.dto.ErrorResponse;
 import com.olp.exception.GlobalExceptionHandler;
 import com.olp.exception.ResourceNotFoundException;
+import com.olp.security.JwtUtil;
 import com.olp.service.PaymentGateway;
 import com.olp.service.PaymentService;
+import com.olp.service.TokenBlacklistService;
+import com.olp.service.storage.LocalStorageService;
 import com.olp.service.storage.ObjectStorageService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.RegexPatternTypeFilter;
@@ -22,6 +26,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -29,10 +35,13 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * NFR-13, NFR-15, NFR-19, NFR-23, NFR-27, NFR-29:
+ * NFR-13, NFR-15, NFR-16, NFR-19, NFR-23, NFR-27, NFR-29:
  * Security, PCI exclusion, audit immutability, error sanitization, and modular abstraction checks.
  */
 class NfrSecurityAndComplianceTest {
+
+    @TempDir
+    Path tempDir;
 
     @Test
     void nfr13_passwordHashingUsesBcryptAndNeverStoresPlaintext() {
@@ -104,5 +113,35 @@ class NfrSecurityAndComplianceTest {
         boolean usesStorageInterface = Arrays.stream(MediaStreamController.class.getDeclaredFields())
                 .anyMatch(f -> f.getType().equals(ObjectStorageService.class));
         assertTrue(usesStorageInterface, "MediaStreamController must depend on ObjectStorageService interface (NFR-29)");
+    }
+
+    @Test
+    void nfr15_jwtGenerationAndValidationWithinBudget() {
+        JwtUtil jwtUtil = new JwtUtil("test-jwt-secret-key-at-least-256-bits-long-for-nfr-checks", 3600000L);
+        long start = System.nanoTime();
+        String token = jwtUtil.generateToken(1, "student");
+        assertTrue(jwtUtil.validateToken(token));
+        assertEquals(1, jwtUtil.getUserIdFromToken(token));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+        assertTrue(elapsedMs < 1000, "JWT roundtrip should complete well under 1000ms");
+    }
+
+    @Test
+    void nfr27_storagePathTraversalBlockedAndPresignedTokenVerified() {
+        LocalStorageService storage = new LocalStorageService(tempDir.toString());
+        assertThrows(IllegalArgumentException.class, () -> storage.loadAsResource("../../etc/passwd"));
+
+        String url = storage.generatePresignedDownloadUrl("courses/intro.pdf", Duration.ofMinutes(5));
+        assertNotNull(url);
+        assertTrue(url.contains("token="));
+    }
+
+    @Test
+    void nfr16_tokenBlacklistRevokesCompromisedTokensImmediately() {
+        TokenBlacklistService blacklist = new TokenBlacklistService();
+        String token = "sample.jwt.token";
+        assertFalse(blacklist.isTokenBlacklisted(token));
+        blacklist.blacklistToken(token);
+        assertTrue(blacklist.isTokenBlacklisted(token));
     }
 }

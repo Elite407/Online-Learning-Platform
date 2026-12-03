@@ -471,5 +471,79 @@ class AssignmentServiceTest {
         assertEquals(new BigDecimal("95.00"), res.getAwardedMarks());
         assertEquals("Great job!", res.getFeedback());
     }
+
+    @Test
+    void testQueriesResubmitPenaltyGradingAndUpdate_KillsMappingAndBranchMutants() {
+        Assignment assignment = new Assignment(
+                course, null, null, instructor, "Design Doc", "Read rubric", deadlineUtc.plusDays(30),
+                new BigDecimal("100.00"), "Clear architecture", "BOTH", "ALLOW", new BigDecimal("10.00"), "PUBLISHED");
+        assignment.setId(601);
+
+        when(courseRepository.findById(100)).thenReturn(Optional.of(course));
+        when(assignmentRepository.findById(601)).thenReturn(Optional.of(assignment));
+        when(enrollmentRepository.existsByStudentIdAndCourseId(20, 100)).thenReturn(true);
+
+        // getAssignment & getCourseAssignments (student vs instructor vs admin)
+        AssignmentResponse stuGet = assignmentService.getAssignment(student, 601);
+        assertEquals(601, stuGet.getId());
+        assertEquals(100, stuGet.getCourseId());
+        assertEquals("Operating Systems", stuGet.getCourseTitle());
+        assertEquals(10, stuGet.getCreatedById());
+        assertFalse(stuGet.getIsPastDeadline());
+
+        when(assignmentRepository.findByCourseIdAndStatus(100, "PUBLISHED")).thenReturn(List.of(assignment));
+        when(assignmentRepository.findByCourseId(100)).thenReturn(List.of(assignment));
+        assertEquals(1, assignmentService.getCourseAssignments(student, 100).size());
+        assertEquals(1, assignmentService.getCourseAssignments(instructor, 100).size());
+
+        // submitAssignment with BOTH requires at least one, then updates existing submission
+        AssignmentSubmissionRequest emptyBoth = new AssignmentSubmissionRequest();
+        emptyBoth.setSubmissionType("BOTH");
+        assertThrows(IllegalArgumentException.class, () -> assignmentService.submitAssignment(student, 601, emptyBoth));
+
+        AssignmentSubmission existing = new AssignmentSubmission(
+                assignment, student, "TEXT", null, null, null, "v1", deadlineUtc.minusHours(2), false, BigDecimal.ZERO);
+        existing.setId(701);
+        existing.setAwardedMarks(new BigDecimal("80.00"));
+        existing.setAppliedPenaltyPercentage(new BigDecimal("10.00"));
+        existing.setGrader(instructor);
+        existing.setFeedback("Good start");
+        existing.setGradedAt(deadlineUtc);
+
+        when(assignmentSubmissionRepository.findByAssignmentIdAndStudentId(601, 20)).thenReturn(Optional.of(existing));
+        when(assignmentSubmissionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(assignmentSubmissionRepository.findByAssignmentId(601)).thenReturn(List.of(existing));
+
+        List<AssignmentSubmissionResponse> listForInstructor = assignmentService.getAssignmentSubmissions(instructor, 601);
+        assertEquals(1, listForInstructor.size());
+        assertEquals(new BigDecimal("72.00"), listForInstructor.get(0).getEffectiveMarks());
+        assertEquals(10, listForInstructor.get(0).getGraderId());
+        assertEquals("Dr. Owner", listForInstructor.get(0).getGraderName());
+
+        AssignmentSubmissionRequest resubmit = new AssignmentSubmissionRequest();
+        resubmit.setSubmissionType("TEXT");
+        resubmit.setTextContent("Final architecture v2");
+        AssignmentSubmissionResponse resubResp = assignmentService.submitAssignment(student, 601, resubmit);
+        assertEquals("Final architecture v2", resubResp.getTextContent());
+        assertEquals("PENDING", resubResp.getGradingStatus());
+
+        // updateAssignment modifies fields
+        AssignmentUpdateRequest upd = new AssignmentUpdateRequest();
+        upd.setTitle("Updated Doc");
+        upd.setInstructions("New instructions");
+        upd.setDeadline(deadlineUtc.plusDays(3));
+        upd.setMaxMarks(new BigDecimal("50.00"));
+        upd.setRubric("Updated rubric");
+        upd.setSubmissionType("text");
+        upd.setLatePolicy("penalty");
+        upd.setLatePenaltyPercentage(new BigDecimal("15.00"));
+        upd.setStatus("draft");
+        when(assignmentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        AssignmentResponse updated = assignmentService.updateAssignment(instructor, 601, upd);
+        assertEquals("Updated Doc", updated.getTitle());
+        assertEquals("TEXT", updated.getSubmissionType());
+        assertEquals("PENALTY", updated.getLatePolicy());
+        assertEquals("DRAFT", updated.getStatus());
+    }
 }
 

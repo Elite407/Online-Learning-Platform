@@ -23,4 +23,7 @@ public interface AiLectureSynthesisRepository extends JpaRepository<AiLectureSyn
 
     @Query("SELECT s FROM AiLectureSynthesis s WHERE s.id = :id AND s.instructorId = :instructorId")
     Optional<AiLectureSynthesis> findByIdAndInstructorId(@Param("id") Integer id, @Param("instructorId") Integer instructorId);
+
+    @Query("SELECT DISTINCT s.lessonId FROM AiLectureSynthesis s WHERE s.lessonId IN :lessonIds AND s.publishedToStudents = true")
+    List<Integer> findPublishedLessonIdsIn(@Param("lessonIds") List<Integer> lessonIds);
 }

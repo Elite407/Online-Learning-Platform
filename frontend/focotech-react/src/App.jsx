@@ -1,19 +1,12 @@
 import React, { useState, useEffect, lazy } from 'react';
 const PaymentSimulation = lazy(() => import('./components/PaymentSimulation'));
-import Header from './components/Header';
-import HeroSection from './components/HeroSection';
-import StatsBanner from './components/StatsBanner';
-import Features from './components/Features';
-import DashboardPreview from './components/DashboardPreview';
-import RecommendedCourses from './components/RecommendedCourses';
-import Testimonials from './components/Testimonials';
-import CtaBanner from './components/CtaBanner';
-import Footer from './components/Footer';
 import CourseModal from './components/CourseModal';
 import SignInPage from './components/SignInPage';
-const StudentDashboard = lazy(() => import('./components/StudentDashboard'));
-const InstructorDashboard = lazy(() => import('./components/InstructorDashboard'));
-const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
+import LandingPage from './components/landing/LandingPage';
+const StudentPortal = lazy(() => import('./components/student/StudentPortal'));
+const InstructorPortal = lazy(() => import('./components/instructor/InstructorPortal'));
+const AdminPortal = lazy(() => import('./components/admin/AdminPortal'));
+// Previous admin screen, kept for reference: const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 import { useAuth } from './context/AuthContext';
 
 export default function App() {
@@ -24,7 +17,8 @@ export default function App() {
     }
     if (window.location.hash === '#payments') return 'payments';
     if (window.location.hash === '#signin') return 'signin';
-    if (window.location.hash === '#dashboard') return 'dashboard';
+    if (['#signup', '#signup-teach'].includes(window.location.hash)) return 'signup';
+    if (/^#dashboard(?:[/?]|$)/.test(window.location.hash)) return 'dashboard';
     return 'home';
   });
   const [modalCourseId, setModalCourseId] = useState(null);
@@ -35,7 +29,9 @@ export default function App() {
       if (window.location.hash === '#payments') { setCurrentPage('payments');
       } else if (window.location.hash === '#signin') {
         setCurrentPage('signin');
-      } else if (window.location.hash === '#dashboard') {
+      } else if (['#signup', '#signup-teach'].includes(window.location.hash)) {
+        setCurrentPage('signup');
+      } else if (/^#dashboard(?:[/?]|$)/.test(window.location.hash)) {
         setCurrentPage('dashboard');
       } else {
         setCurrentPage('home');
@@ -48,11 +44,11 @@ export default function App() {
 
   const navigateTo = (page) => {
     setCurrentPage(page);
-    if (page === 'signin') {
-      window.location.hash = 'signin';
+    if (page === 'signin' || page === 'signup') {
+      window.location.hash = page;
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (page === 'dashboard') {
-      window.location.hash = 'dashboard';
+      if (!/^#dashboard(?:[/?]|$)/.test(window.location.hash)) window.location.hash = 'dashboard';
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       window.location.hash = '';
@@ -69,20 +65,17 @@ export default function App() {
     setIsModalOpen(false);
   };
 
-  const handleExploreCourses = () => {
-    const section = document.getElementById('featured-courses');
-    if (section) {
-      section.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
 
   if (currentPage === 'payments') {
     return isAuthenticated ? <PaymentSimulation user={user} /> : <SignInPage onNavigateHome={() => navigateTo('home')} onNavigateDashboard={() => { window.location.hash = 'payments'; }} initialNotice="Sign in to use the payment simulation." />;
   }
   // View 1: Sign In Page
-  if (currentPage === 'signin') {
+  if (currentPage === 'signin' || currentPage === 'signup') {
     return (
       <SignInPage
+        key={currentPage}
+        initialMode={currentPage}
+        initialRole={window.location.hash === "#signup-teach" ? "instructor" : "student"}
         onNavigateHome={() => navigateTo('home')}
         onNavigateDashboard={() => navigateTo('dashboard')}
       />
@@ -101,63 +94,36 @@ export default function App() {
       );
     }
     if (user?.role === 'instructor') {
-      return <InstructorDashboard onNavigateHome={() => navigateTo('home')} />;
+      return <InstructorPortal onNavigateHome={() => navigateTo('home')} />;
     }
-    if (user?.role === 'admin') {
-      return <AdminDashboard onNavigateHome={() => navigateTo('home')} />;
+    if (['admin', 'sub_admin'].includes(user?.role)) {
+      return <AdminPortal onNavigateHome={() => navigateTo('home')} />;
     }
-    return <StudentDashboard onNavigateHome={() => navigateTo('home')} />;
+    return <StudentPortal onNavigateHome={() => navigateTo('home')} />;
   }
 
-  // View 3: Landing Page
+  // View 3: Landing Page (public, real catalog + certificate check)
   return (
-    <div className="min-h-screen bg-surface font-body-md text-on-surface antialiased selection:bg-primary-container selection:text-on-primary">
-      {/* Top Header Navigation */}
-      <Header
+    <>
+      <LandingPage
         user={user}
         isAuthenticated={isAuthenticated}
         onLogout={logout}
-        onNavigateSignIn={() => navigateTo('signin')}
-        onNavigateSignUp={() => navigateTo('signin')}
-        onNavigateDashboard={() => navigateTo('dashboard')}
+        onSignIn={() => navigateTo('signin')}
+        onSignUp={() => navigateTo('signup')}
+        onTeach={() => { window.location.hash = 'signup-teach'; }}
+        onDashboard={() => navigateTo('dashboard')}
+        onOpenCourse={handleOpenCourse}
       />
-
       {isAuthenticated && <a href="#payments" className="fixed bottom-4 right-4 z-50 rounded-xl bg-orange-600 px-4 py-3 text-white">Payment simulation</a>}
-      {/* Main Page Canvas */}
-      <main className="w-full pt-20 bg-surface">
-        <div className="flex flex-col w-full">
-          {/* Hero Section with Redesigned Target UI (Image 2) */}
-          <HeroSection onExploreCourses={handleExploreCourses} />
-
-          {/* Stats Metrics Banner */}
-          <StatsBanner />
-
-          {/* Bento Grid Feature Highlights */}
-          <Features />
-
-          {/* Interactive Student Dashboard Sneak-Peek with Target Streak Calendar */}
-          <DashboardPreview onOpenCourse={handleOpenCourse} />
-
-          {/* Recommended Courses Grid with Filter Tabs */}
-          <RecommendedCourses onOpenCourse={handleOpenCourse} />
-
-          {/* Student Success Reviews */}
-          <Testimonials />
-
-          {/* High-Impact CTA Banner */}
-          <CtaBanner />
-        </div>
-      </main>
-
-      {/* Footer */}
-      <Footer />
 
       {/* Interactive Course Details Modal Dialog */}
       <CourseModal
         courseId={modalCourseId}
         isOpen={isModalOpen}
         onClose={handleCloseCourse}
+        onSignIn={() => { handleCloseCourse(); navigateTo('signin'); }}
       />
-    </div>
+    </>
   );
 }

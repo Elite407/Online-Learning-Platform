@@ -555,4 +555,70 @@ class VideoUploadServiceTest {
         assertTrue(ex.getMessage().contains("Only failed or cancelled uploads can be re-uploaded"));
         verify(videoUploadRepository, never()).save(any());
     }
+
+    @Test
+    void testUploadChunkAssemblySuccessAndFailureResumeStatusAndRetryDefaults_KillsMutants() throws IOException {
+        // Upload completion path -> assembleChunks succeeds, lesson URL updated, transcoding enqueued
+        VideoUpload upload = new VideoUpload("sess-complete", videoLesson, instructor, "lecture.mp4", "video/mp4", 1000L, 500L, 2);
+        upload.setStatus(VideoUploadStatus.UPLOADING);
+        MockMultipartFile chunk1 = new MockMultipartFile("file", "c1", "application/octet-stream", "chunk1data".getBytes());
+        when(videoUploadRepository.findById("sess-complete")).thenReturn(Optional.of(upload));
+        when(videoStorageService.saveChunk(eq("sess-complete"), eq(1), any(InputStream.class))).thenReturn(10L);
+        when(videoStorageService.getUploadedChunkIndices("sess-complete")).thenReturn(List.of(0, 1));
+        when(videoStorageService.assembleChunks("sess-complete", "lecture.mp4", 2)).thenReturn("/videos/sess-complete/lecture.mp4");
+        when(videoUploadRepository.save(any(VideoUpload.class))).thenAnswer(i -> i.getArgument(0));
+
+        VideoChunkResponse done = videoUploadService.uploadChunk(instructor, "sess-complete", 1, chunk1);
+        assertTrue(done.isCompleted());
+        assertEquals(VideoUploadStatus.COMPLETED, done.getStatus());
+        assertEquals(100.0, done.getProgressPercent(), 0.01);
+        assertEquals(2, done.getNextExpectedChunkIndex());
+        assertEquals(1000L, done.getReceivedBytes());
+        assertEquals("/videos/sess-complete/lecture.mp4", upload.getStoragePath());
+        assertEquals("/videos/sess-complete/lecture.mp4", videoLesson.getContentUrl());
+        verify(lessonRepository).save(videoLesson);
+        verify(videoTranscodeService).enqueueTranscode("sess-complete");
+
+        // Chunk index boundaries (< 0 and >= totalChunks) + empty file + completed state error
+        assertThrows(IllegalStateException.class, () -> videoUploadService.uploadChunk(instructor, "sess-complete", 0, chunk1));
+        VideoUpload inProg = new VideoUpload("sess-prog", videoLesson, instructor, "v.mp4", "video/mp4", 1000L, 500L, 2);
+        inProg.setStatus(VideoUploadStatus.UPLOADING);
+        when(videoUploadRepository.findById("sess-prog")).thenReturn(Optional.of(inProg));
+        assertThrows(IllegalArgumentException.class, () -> videoUploadService.uploadChunk(instructor, "sess-prog", -1, chunk1));
+        assertThrows(IllegalArgumentException.class, () -> videoUploadService.uploadChunk(instructor, "sess-prog", 2, chunk1));
+        MockMultipartFile emptyChunk = new MockMultipartFile("file", "c0", "application/octet-stream", new byte[0]);
+        assertThrows(IllegalArgumentException.class, () -> videoUploadService.uploadChunk(instructor, "sess-prog", 0, emptyChunk));
+
+        // Assembly IOException -> sets FAILED & failureReason
+        VideoUpload failAssemble = new VideoUpload("sess-iofail", videoLesson, instructor, "v.mp4", "video/mp4", 500L, 500L, 1);
+        failAssemble.setStatus(VideoUploadStatus.UPLOADING);
+        when(videoUploadRepository.findById("sess-iofail")).thenReturn(Optional.of(failAssemble));
+        when(videoStorageService.saveChunk(eq("sess-iofail"), eq(0), any(InputStream.class))).thenReturn(10L);
+        when(videoStorageService.getUploadedChunkIndices("sess-iofail")).thenReturn(List.of(0));
+        when(videoStorageService.assembleChunks("sess-iofail", "v.mp4", 1)).thenThrow(new IOException("disk full"));
+
+        VideoChunkResponse failResp = videoUploadService.uploadChunk(instructor, "sess-iofail", 0, chunk1);
+        assertEquals(VideoUploadStatus.FAILED, failResp.getStatus());
+        assertTrue(failAssemble.getFailureReason().contains("disk full"));
+
+        // resumeUpload with missing chunk gap [0, 2] of 3 -> nextExpected=1
+        VideoUpload resumeUp = new VideoUpload("sess-resume", videoLesson, instructor, "r.mp4", "video/mp4", 1500L, 500L, 3);
+        resumeUp.setStatus(VideoUploadStatus.UPLOADING);
+        resumeUp.setReceivedBytes(1000L);
+        when(videoUploadRepository.findById("sess-resume")).thenReturn(Optional.of(resumeUp));
+        when(videoStorageService.getUploadedChunkIndices("sess-resume")).thenReturn(List.of(0, 2));
+        VideoChunkResponse resumeResp = videoUploadService.resumeUpload(instructor, "sess-resume");
+        assertEquals(1, resumeResp.getNextExpectedChunkIndex());
+        assertEquals(0, resumeResp.getChunkIndex());
+        assertFalse(resumeResp.isCompleted());
+        assertEquals(66.67, resumeResp.getProgressPercent(), 0.01);
+
+        // getUploadStatus & getVideoByLesson authorization + success
+        assertThrows(AccessDeniedException.class, () -> videoUploadService.getUploadStatus(otherInstructor, "sess-resume"));
+        assertEquals("sess-resume", videoUploadService.getUploadStatus(admin, "sess-resume").getUploadId());
+        when(lessonRepository.findById(401)).thenReturn(Optional.of(videoLesson));
+        when(videoUploadRepository.findFirstByLessonIdOrderByCreatedAtDesc(401)).thenReturn(Optional.of(resumeUp));
+        assertThrows(AccessDeniedException.class, () -> videoUploadService.getVideoByLesson(otherInstructor, 401));
+        assertEquals("sess-resume", videoUploadService.getVideoByLesson(instructor, 401).getUploadId());
+    }
 }

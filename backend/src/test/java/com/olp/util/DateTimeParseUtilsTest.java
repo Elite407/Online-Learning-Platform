@@ -60,6 +60,11 @@ class DateTimeParseUtilsTest {
         assertEquals(LocalDateTime.of(2026, 11, 28, 14, 30, 0),
                 DateTimeParseUtils.parseFlexibleDateTime("2026-11-28 14:30:00", false));
 
+        assertEquals(LocalDateTime.of(2026, 11, 28, 14, 30, 0),
+                DateTimeParseUtils.parseFlexibleDateTime("2026-11-28T14:30:00", false));
+
+        assertNotNull(DateTimeParseUtils.parseFlexibleDateTime("2026-11-28T10:00:00Z", false));
+
         assertThrows(IllegalArgumentException.class,
                 () -> DateTimeParseUtils.parseFlexibleDateTime("28/11/2026", false));
     }

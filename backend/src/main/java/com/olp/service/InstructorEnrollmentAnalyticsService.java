@@ -181,12 +181,16 @@ public class InstructorEnrollmentAnalyticsService {
             long courseEnrolled = enrollmentRepository.countByCourseId(c.getId());
             totalEnrollments += courseEnrolled;
 
-            ActiveVsDroppedStats retention = calculateActiveVsDropped(c.getId(), 30, currentUser);
+            ActiveVsDroppedStats retention = (courseEnrolled == 0)
+                    ? new ActiveVsDroppedStats(0, 0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 30)
+                    : calculateActiveVsDropped(c.getId(), 30, currentUser);
             totalActive += retention.getActiveCount();
             totalDropped += retention.getDroppedCount();
             completionRateSum += retention.getCompletionRate();
 
-            long recentEnrollments = enrollmentRepository.countByCourseIdAndEnrolledAtGreaterThanEqual(c.getId(), sevenDaysAgo);
+            long recentEnrollments = (courseEnrolled == 0)
+                    ? 0L
+                    : enrollmentRepository.countByCourseIdAndEnrolledAtGreaterThanEqual(c.getId(), sevenDaysAgo);
 
             breakdown.add(new CourseEnrollmentComparisonDto(
                     c.getId(),
@@ -528,8 +532,11 @@ public class InstructorEnrollmentAnalyticsService {
             return "DAILY";
         }
         String trimmed = interval.trim().toUpperCase();
-        if ("WEEKLY".equals(trimmed) || "MONTHLY".equals(trimmed)) {
-            return trimmed;
+        if ("WEEK".equals(trimmed) || "WEEKLY".equals(trimmed)) {
+            return "WEEKLY";
+        }
+        if ("MONTH".equals(trimmed) || "MONTHLY".equals(trimmed)) {
+            return "MONTHLY";
         }
         return "DAILY";
     }

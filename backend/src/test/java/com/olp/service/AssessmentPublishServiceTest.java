@@ -510,4 +510,85 @@ class AssessmentPublishServiceTest {
         assertDoesNotThrow(() -> service.enforceResultLock(null, 501));
         assertDoesNotThrow(() -> service.enforceResultLock(AssessmentType.EXAM, null));
     }
+
+    @Test
+    @DisplayName("Exam and Assignment getPublishStatus, publishResults, and withholdResults paths")
+    void testExamAndAssignmentPublishAndWithhold_AllAssertions() {
+        // EXAM getPublishStatus
+        when(examRepository.findById(100)).thenReturn(Optional.of(exam));
+        when(examAttemptRepository.countByExamId(100)).thenReturn(2L);
+        when(examAttemptRepository.countUngradedByExamId(100)).thenReturn(1L);
+        when(examAttemptRepository.countGradedByExamId(100)).thenReturn(1L);
+
+        AssessmentPublishStatusResponse examStatus = service.getPublishStatus(instructor, AssessmentType.EXAM, 100);
+        assertEquals(AssessmentType.EXAM, examStatus.getAssessmentType());
+        assertEquals(100, examStatus.getAssessmentId());
+        assertEquals("Midterm Exam", examStatus.getAssessmentTitle());
+        assertEquals(101, examStatus.getCourseId());
+        assertEquals(2L, examStatus.getTotalSubmissions());
+        assertEquals(1L, examStatus.getGradedCount());
+        assertEquals(1L, examStatus.getUngradedCount());
+
+        // EXAM publish fails when ungraded > 0 and confirmUngraded=false
+        assertThrows(IllegalStateException.class,
+                () -> service.publishResults(instructor, AssessmentType.EXAM, 100, new PublishAssessmentResultsRequest(false, true)));
+
+        // EXAM publish succeeds with confirmUngraded=true & notifyStudents=true
+        ExamAttempt ea1 = new ExamAttempt(exam, student, 1, LocalDateTime.now(), LocalDateTime.now().plusHours(1));
+        ExamAttempt ea2 = new ExamAttempt(exam, student, 2, LocalDateTime.now(), LocalDateTime.now().plusHours(1));
+        when(examAttemptRepository.findByExamId(100)).thenReturn(List.of(ea1, ea2));
+        when(examRepository.save(any(Exam.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(examAttemptRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        AssessmentPublishStatusResponse examPub = service.publishResults(
+                instructor, AssessmentType.EXAM, 100, new PublishAssessmentResultsRequest(true, true));
+        assertTrue(examPub.getResultsPublished());
+        assertFalse(examPub.getResultsWithheld());
+        assertTrue(examPub.getIsLocked());
+        assertEquals(1, examPub.getStudentsNotifiedCount());
+        assertTrue(ea1.getIsPublished());
+        assertTrue(ea1.getIsLocked());
+        verify(eventPublisher, atLeastOnce()).publishEvent(any(AssessmentResultsPublishedEvent.class));
+
+        // EXAM withholdResults
+        AssessmentPublishStatusResponse examWithhold = service.withholdResults(
+                instructor, AssessmentType.EXAM, 100, null);
+        assertFalse(examWithhold.getResultsPublished());
+        assertTrue(examWithhold.getResultsWithheld());
+        assertFalse(ea1.getIsPublished());
+
+        // ASSIGNMENT getPublishStatus, publishResults, withholdResults
+        when(assignmentRepository.findById(200)).thenReturn(Optional.of(assignment));
+        when(assignmentSubmissionRepository.countByAssignmentId(200)).thenReturn(1L);
+        when(assignmentSubmissionRepository.countUngradedByAssignmentId(200)).thenReturn(1L);
+        when(assignmentSubmissionRepository.countGradedByAssignmentId(200)).thenReturn(0L);
+
+        AssessmentPublishStatusResponse asgStatus = service.getPublishStatus(instructor, AssessmentType.ASSIGNMENT, 200);
+        assertEquals(AssessmentType.ASSIGNMENT, asgStatus.getAssessmentType());
+        assertEquals(200, asgStatus.getAssessmentId());
+        assertEquals(1L, asgStatus.getUngradedCount());
+
+        assertThrows(IllegalStateException.class,
+                () -> service.publishResults(instructor, AssessmentType.ASSIGNMENT, 200, null));
+
+        AssignmentSubmission sub = new AssignmentSubmission();
+        sub.setAssignment(assignment);
+        sub.setStudent(student);
+        sub.setTextContent("Answer");
+        when(assignmentSubmissionRepository.findByAssignmentId(200)).thenReturn(List.of(sub));
+        when(assignmentRepository.save(any(Assignment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(assignmentSubmissionRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        AssessmentPublishStatusResponse asgPub = service.publishResults(
+                instructor, AssessmentType.ASSIGNMENT, 200, new PublishAssessmentResultsRequest(true, false));
+        assertTrue(asgPub.getResultsPublished());
+        assertTrue(sub.getIsPublished());
+        assertTrue(sub.getIsLocked());
+
+        AssessmentPublishStatusResponse asgWithhold = service.withholdResults(
+                instructor, AssessmentType.ASSIGNMENT, 200, new WithholdAssessmentResultsRequest("Hold"));
+        assertTrue(asgWithhold.getResultsWithheld());
+        assertFalse(asgWithhold.getResultsPublished());
+        assertFalse(sub.getIsPublished());
+    }
 }

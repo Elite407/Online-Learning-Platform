@@ -468,5 +468,91 @@ class AutoGradingServiceTest {
         assertTrue(summary.getPassed());
         assertEquals(4, summary.getResults().size());
     }
+
+    @Test
+    @DisplayName("Kills remaining mutants across ShortAnswer, Boolean aliases, MultiSelect, Tolerance, Passing boundary & Negative marking")
+    void testShortAnswerMultiSelectPolicyAndPassingBoundary_KillsMutants() {
+        Quiz quiz = new Quiz(course, null, null, instructor, "Boundary Quiz", "Desc", null, QuizStatus.PUBLISHED);
+        quiz.setId(902);
+        quiz.setPassingMarks(new BigDecimal("5.00"));
+
+        // 1. Short answer (correct case-insensitive & incorrect with negative marking)
+        Question qShort = new Question(course, instructor, "Capital of France?", QuestionType.SHORT_ANSWER,
+                null, "Paris", new BigDecimal("2.00"), new BigDecimal("0.50"), BigDecimal.ZERO, null, false);
+        qShort.setId(11);
+        assertEquals(EvaluationStatus.CORRECT, gradingService.evaluateQuestion(qShort, " paris ").getStatus());
+        QuestionEvaluationResult shortWrong = gradingService.evaluateQuestion(qShort, "Lyon");
+        assertEquals(EvaluationStatus.INCORRECT, shortWrong.getStatus());
+        assertEquals(new BigDecimal("0.00"), shortWrong.getAwardedMarks());
+        // With negative marking policy enabled
+        GradingPolicy negPolicy = new GradingPolicy(true, true, null);
+        QuizQuestion qqShort = new QuizQuestion(quiz, qShort, 1, new BigDecimal("2.00"), new BigDecimal("0.50"), false);
+        assertEquals(new BigDecimal("-0.50"), gradingService.evaluateQuizQuestion(qqShort, "Lyon", negPolicy).getAwardedMarks());
+        // Blank short answer -> UNANSWERED
+        assertEquals(EvaluationStatus.UNANSWERED, gradingService.evaluateQuestion(qShort, "   ").getStatus());
+
+        // 2. Boolean normalization aliases (t/1/yes/f/0/no/invalid/null)
+        Question qTf = new Question(course, instructor, "Sun rises east?", QuestionType.TRUE_FALSE,
+                "[\"TRUE\",\"FALSE\"]", "yes", new BigDecimal("1.00"), BigDecimal.ZERO, BigDecimal.ZERO, null, false);
+        qTf.setId(12);
+        assertEquals(EvaluationStatus.CORRECT, gradingService.evaluateQuestion(qTf, "t").getStatus());
+        assertEquals(EvaluationStatus.CORRECT, gradingService.evaluateQuestion(qTf, "1").getStatus());
+        assertEquals(EvaluationStatus.INCORRECT, gradingService.evaluateQuestion(qTf, "0").getStatus());
+        assertEquals(EvaluationStatus.INCORRECT, gradingService.evaluateQuestion(qTf, "f").getStatus());
+        assertEquals(EvaluationStatus.INCORRECT, gradingService.evaluateQuestion(qTf, "no").getStatus());
+        assertNotEquals(EvaluationStatus.CORRECT, gradingService.evaluateQuestion(qTf, "maybe").getStatus());
+
+        // 3. Numerical custom tolerance & zero boundary
+        Question qNum = new Question(course, instructor, "Pi?", QuestionType.NUMERICAL,
+                null, "3.14", new BigDecimal("2.00"), BigDecimal.ZERO, BigDecimal.ZERO, null, false);
+        qNum.setId(13);
+        QuizQuestion qqNum = new QuizQuestion(quiz, qNum, 2, new BigDecimal("2.00"), BigDecimal.ZERO, false);
+        GradingPolicy customTolPolicy = new GradingPolicy(false, true, new BigDecimal("0.10"));
+        assertEquals(EvaluationStatus.CORRECT, gradingService.evaluateQuizQuestion(qqNum, "3.24", customTolPolicy).getStatus());
+        assertEquals(EvaluationStatus.INCORRECT, gradingService.evaluateQuizQuestion(qqNum, "3.25", customTolPolicy).getStatus());
+
+        // 4. Multi-select via selectedOptions fallback + comma-separated expected + partial marking
+        Question qMs = new Question(course, instructor, "Pick vowels", QuestionType.MULTIPLE_SELECT,
+                "[\"A\",\"E\",\"B\"]", "A, E", new BigDecimal("4.00"), BigDecimal.ZERO, BigDecimal.ZERO, null, false);
+        qMs.setId(14);
+        QuizQuestion qqMs = new QuizQuestion(quiz, qMs, 3, new BigDecimal("4.00"), BigDecimal.ZERO, false);
+        QuestionAnswerSubmission msSub = new QuestionAnswerSubmission();
+        msSub.setQuestionId(14);
+        msSub.setSelectedOptions(List.of("A")); // 1 of 2 correct -> PARTIALLY_CORRECT = 2.00
+
+        // Unanswered question + invalid submission
+        Question qUnans = new Question(course, instructor, "Unans", QuestionType.MULTIPLE_CHOICE,
+                "[\"A\",\"B\"]", "A", new BigDecimal("3.00"), BigDecimal.ZERO, BigDecimal.ZERO, null, false);
+        qUnans.setId(15);
+        QuizQuestion qqUnans = new QuizQuestion(quiz, qUnans, 4, new BigDecimal("3.00"), BigDecimal.ZERO, false);
+
+        QuizEvaluationSummary exactBoundary = gradingService.evaluateQuizSubmission(
+                quiz,
+                List.of(qqShort, qqNum, qqMs, qqUnans),
+                List.of(
+                        new QuestionAnswerSubmission(11, "Paris"), // +2.00 CORRECT
+                        new QuestionAnswerSubmission(13, "3.14"),  // +2.00 CORRECT
+                        msSub                                      // +2.00 PARTIALLY_CORRECT -> total 6.00 >= 5.00
+                ),
+                new GradingPolicy(false, true, null));
+        assertEquals(new BigDecimal("6.00"), exactBoundary.getTotalAwardedMarks());
+        assertEquals(2, exactBoundary.getCorrectCount());
+        assertEquals(1, exactBoundary.getPartiallyCorrectCount());
+        assertEquals(1, exactBoundary.getUnansweredCount());
+        assertTrue(exactBoundary.getPassed());
+
+        // Passing boundary exact equality: totalAwarded == 5.00 -> passed=true; 4.99 < 5.00 -> passed=false
+        Quiz qPass = new Quiz(course, null, null, instructor, "P", "d", null, QuizStatus.PUBLISHED);
+        qPass.setId(903);
+        qPass.setPassingMarks(new BigDecimal("2.00"));
+        QuizEvaluationSummary equalPass = gradingService.evaluateQuizSubmission(
+                qPass, List.of(qqShort), List.of(new QuestionAnswerSubmission(11, "Paris")), GradingPolicy.defaultPolicy());
+        assertTrue(equalPass.getPassed());
+
+        qPass.setPassingMarks(new BigDecimal("2.01"));
+        QuizEvaluationSummary justBelow = gradingService.evaluateQuizSubmission(
+                qPass, List.of(qqShort), List.of(new QuestionAnswerSubmission(11, "Paris")), GradingPolicy.defaultPolicy());
+        assertFalse(justBelow.getPassed());
+    }
 }
 

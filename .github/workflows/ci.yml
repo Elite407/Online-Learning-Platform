@@ -180,6 +180,53 @@ jobs:
             echo "Full payment coverage checks run after the feature layer is added."
           fi
 
+      - name: Render Production Boot & Health Smoke Test (Flyway + Hibernate + Spring Boot)
+        working-directory: ./backend
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/olp_render_smoke
+          SPRING_DATASOURCE_USERNAME: postgres
+          SPRING_DATASOURCE_PASSWORD: postgres
+          JWT_SECRET: dGVzdC1qd3Qtc2VjcmV0LWZvci1jaS1waXBlbGluZS12YWxpZGF0aW9uMTIzNDU2
+          JWT_EXPIRATION_MS: '86400000'
+          PORT: '18080'
+          MANAGEMENT_HEALTH_REDIS_ENABLED: 'false'
+          MANAGEMENT_HEALTH_MAIL_ENABLED: 'false'
+        run: |
+          echo "Creating clean PostgreSQL database for Render boot smoke test..."
+          PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -c "DROP DATABASE IF EXISTS olp_render_smoke;"
+          PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h localhost -p 5432 -U postgres -c "CREATE DATABASE olp_render_smoke;"
+
+          if [ ! -f src/main/resources/application.properties ]; then
+            cp src/main/resources/application.properties.example src/main/resources/application.properties
+          fi
+
+          echo "Packaging production JAR (matching backend/Dockerfile)..."
+          mvn package -DskipTests -B
+
+          echo "Starting production JAR against clean Flyway-managed PostgreSQL..."
+          java -jar target/backend-0.0.1-SNAPSHOT.jar > render-smoke.log 2>&1 &
+          APP_PID=$!
+          trap "kill $APP_PID 2>/dev/null || true" EXIT
+
+          for i in $(seq 1 45); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "ERROR: Backend process exited prematurely during Render smoke test!"
+              cat render-smoke.log
+              exit 1
+            fi
+            STATUS=$(curl -s -o /tmp/health.json -w "%{http_code}" http://127.0.0.1:18080/actuator/health || true)
+            if [ "$STATUS" = "200" ] && grep -q '"UP"' /tmp/health.json; then
+              echo "SUCCESS: Production JAR booted and /actuator/health returned 200 UP:"
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "ERROR: Timed out waiting for /actuator/health to return 200 UP."
+          cat render-smoke.log
+          exit 1
+
   # ============================================================================
   # 3. Docker Container Build Validation
   # ============================================================================
