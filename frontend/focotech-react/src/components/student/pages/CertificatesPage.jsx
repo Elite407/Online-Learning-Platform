@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, Copy, ExternalLink } from 'lucide-react';
+import { Award, Copy, Download, ExternalLink } from 'lucide-react';
 import { usePortal } from '../StudentPortal';
 import { portalAPI, errorText } from '../studentApi';
 import { AsyncBlock, Empty, ErrorNote, Loading, PageHead, Panel, Progress, asList, fmtDate, fmtPct, go, useAsync, useToast } from '../ui';
@@ -44,10 +44,30 @@ export default function CertificatesPage() {
 
 function CertificateCard({ cert }) {
   const toast = useToast();
+  const [downloading, setDownloading] = useState(false);
   const url = cert.publicVerificationUrl || cert.verificationUrl;
   const copy = async () => {
     try { await navigator.clipboard.writeText(url || cert.certificateCode); toast(url ? 'Verification link copied.' : 'Certificate ID copied.'); }
     catch { toast('Copy is blocked here. Select the ID and copy it manually.', 'error'); }
+  };
+  const downloadPdf = async () => {
+    if (!cert.id) return;
+    setDownloading(true);
+    try {
+      const res = await portalAPI.certificatePdfBlob(cert.id);
+      const blobUrl = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `certificate-${cert.certificateCode || cert.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (e) {
+      toast(errorText(e, 'Could not download the certificate PDF. Try again.'), 'error');
+    } finally {
+      setDownloading(false);
+    }
   };
   return (
     <article className="sp-folder" data-tone="green" style={{ marginTop: 12 }}>
@@ -61,6 +81,12 @@ function CertificateCard({ cert }) {
       <div className="sp-folder-meta"><span>Certificate ID</span><strong className="sp-num" style={{ userSelect: 'all' }}>{cert.certificateCode}</strong></div>
       {cert.valid === false && <span className="sp-pill sp-pill-red" style={{ justifySelf: 'start' }}>{cert.status || 'Revoked'}</span>}
       <div className="sp-folder-foot">
+        {cert.id && (
+          <button type="button" className="sp-btn sp-btn-green sp-btn-sm" onClick={downloadPdf} disabled={downloading}>
+            <Download size={14} aria-hidden="true" />
+            {downloading ? 'Downloading…' : 'Download PDF'}
+          </button>
+        )}
         {url ? <a className="sp-btn sp-btn-dark sp-btn-sm" href={url} target="_blank" rel="noreferrer">Verify<ExternalLink size={13} aria-hidden="true" /></a> : <span className="sp-muted sp-small">No public link yet</span>}
         <button type="button" className="sp-btn sp-btn-ghost sp-btn-sm" onClick={copy}><Copy size={14} aria-hidden="true" />{url ? 'Copy link' : 'Copy ID'}</button>
       </div>

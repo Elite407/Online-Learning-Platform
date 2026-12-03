@@ -45,8 +45,8 @@ export const portalAPI = {
   markAllRead: () => data(api.post('/student/notifications/read-all')),
 
   // AI assistant (FR-S71–S76)
-  askAI: (body) => data(api.post('/student/ai/ask', body, { timeout: 30000 })),
-  summarize: (body) => data(api.post('/student/ai/summarize', body, { timeout: 30000 })),
+  askAI: (body) => data(api.post('/student/ai/ask', body, { timeout: 120000 })),
+  summarize: (body) => data(api.post('/student/ai/summarize', body, { timeout: 120000 })),
   explainQuestion: (questionId) => data(api.get(`/student/ai/questions/${questionId}/explanation`, { timeout: 30000 })),
   weakTopics: (courseId) => data(api.get(`/student/ai/courses/${courseId}/weak-topics`, { timeout: 30000 })),
   recommendations: (courseId) => data(api.get(`/student/ai/courses/${courseId}/recommendations`, { timeout: 30000 })),
@@ -103,6 +103,7 @@ export const portalAPI = {
   certificates: () => data(api.get('/student/certificates')),
   completionStatus: (courseId) => data(api.get(`/student/courses/${courseId}/completion-status`)),
   claimCertificate: (courseId) => data(api.post(`/student/courses/${courseId}/certificate/claim`)),
+  certificatePdfBlob: (certificateId) => api.get(`/student/certificates/${encodeURIComponent(certificateId)}/pdf`, { responseType: 'blob' }),
 
   // Profile
   profile: () => data(studentAPI.getProfile()),

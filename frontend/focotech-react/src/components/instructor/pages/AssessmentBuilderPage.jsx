@@ -17,7 +17,7 @@ export default function AssessmentBuilderPage({ courseId, tab }) {
   const current = ['quizzes', 'bank', 'exams'].includes(tab) ? tab : 'quizzes';
   const active = cid || courseList[0]?.id || null;
   const change = (id) => { setCid(id); setQueryCourse('assessments', current, id); };
-  const switchTab = (t) => setQueryCourse('assessments', t, active) || window.dispatchEvent(new HashChangeEvent('hashchange'));
+  const switchTab = (t) => setQueryCourse('assessments', t, active);
   return (
     <>
       <PageHead eyebrow="Assessment builder" title="Quizzes, question bank and exams" description={`Marks, attempts and time limits are enforced by the server. Times use your time zone (${timeZoneLabel}).`}
@@ -38,8 +38,9 @@ export default function AssessmentBuilderPage({ courseId, tab }) {
 function Quizzes({ courseId }) {
   const toast = useToast();
   const quizzes = useAsync(() => insAPI.quizzes(courseId), [courseId]);
-  const [creating, setCreating] = useState(false); const [openId, setOpenId] = useState(null); const [confirm, setConfirm] = useState(null);
+  const [creating, setCreating] = useState(false); const [openId, setOpenId] = useState(null); const [createdQuiz, setCreatedQuiz] = useState(null); const [confirm, setConfirm] = useState(null);
   const list = asList(quizzes.data).filter((q) => !q.isExam);
+  const openQuiz = openId ? (list.find((q) => q.id === openId) || (createdQuiz?.id === openId ? createdQuiz : null)) : null;
   return (
     <div className="sp-stack">
       <Panel title="Quizzes" description="Draft quizzes are hidden from students until you publish them."
@@ -59,9 +60,9 @@ function Quizzes({ courseId }) {
           )}
         </AsyncBlock>
       </Panel>
-      {openId && <QuizEditor key={openId} courseId={courseId} quiz={list.find((q) => q.id === openId)} onChanged={quizzes.reload} />}
-      {creating && <QuizDialog courseId={courseId} onClose={(q) => { setCreating(false); if (q) { quizzes.reload(); setOpenId(q.id); toast('Quiz created as a draft. Add questions next.'); } }} />}
-      {confirm && <Confirm title={`Delete “${confirm.title}”?`} confirmLabel="Delete quiz" onClose={() => setConfirm(null)} onConfirm={async () => { try { await insAPI.deleteQuiz(confirm.id); quizzes.reload(); toast('Quiz deleted.'); } catch (e) { toast(errorText(e, 'Quizzes with attempts cannot be deleted.'), 'error'); } }}>Questions stay in your bank. Quizzes that already have attempts cannot be deleted.</Confirm>}
+      {openQuiz && <QuizEditor key={openQuiz.id} courseId={courseId} quiz={openQuiz} onChanged={quizzes.reload} />}
+      {creating && <QuizDialog courseId={courseId} onClose={(q) => { setCreating(false); if (q) { setCreatedQuiz(q); quizzes.reload(); setOpenId(q.id); toast('Quiz created as a draft. Add questions next.'); } }} />}
+      {confirm && <Confirm title={`Delete “${confirm.title}”?`} confirmLabel="Delete quiz" onClose={() => setConfirm(null)} onConfirm={async () => { try { await insAPI.deleteQuiz(confirm.id); if (openId === confirm.id) setOpenId(null); quizzes.reload(); toast('Quiz deleted.'); } catch (e) { toast(errorText(e, 'Quizzes with attempts cannot be deleted.'), 'error'); } }}>Questions stay in your bank. Quizzes that already have attempts cannot be deleted.</Confirm>}
     </div>
   );
 }

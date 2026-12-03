@@ -43,6 +43,70 @@ class EmailServiceTest {
     }
 
     @Test
+    void invoiceUsesBrevoApiWithAttachmentAndNoSmtpCredentials() {
+        ReflectionTestUtils.setField(emailService, "senderEmail", "");
+        when(brevoEmailClient.isConfigured()).thenReturn(true);
+        emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
+                "ORDER-1", "PAY-1", "INV-1", new BigDecimal("118.00"), null, "<html>Receipt</html>");
+        verify(brevoEmailClient).sendHtmlWithAttachment(eq("student@example.com"), eq("Student"),
+                eq("Payment Confirmed: Enrollment in Java"), contains("118.00"),
+                eq("Tax-Invoice-INV-1.html"), eq("<html>Receipt</html>"));
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void invoiceWithoutBrevoDoesNotFallBackToSmtp() {
+        emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
+                "ORDER-1", "PAY-1", "INV-1", BigDecimal.TEN, null);
+        verify(brevoEmailClient, never()).sendHtmlWithAttachment(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void invoiceApiFailureDoesNotUndoPurchaseOrRetryViaSmtp() {
+        when(brevoEmailClient.isConfigured()).thenReturn(true);
+        doThrow(new com.olp.exception.MailDeliveryException("Provider rejected request", true))
+                .when(brevoEmailClient).sendHtmlWithAttachment(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        assertDoesNotThrow(() -> emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
+                "ORDER-1", "PAY-1", "INV-1", BigDecimal.TEN, null));
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void invoiceFallbackUsesTheSharedSelfContainedReceipt() {
+        when(brevoEmailClient.isConfigured()).thenReturn(true);
+        emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
+                "ORDER-1", "PAY-1", "INV-1", BigDecimal.ZERO, null);
+        ArgumentCaptor<String> attachment = ArgumentCaptor.forClass(String.class);
+        verify(brevoEmailClient).sendHtmlWithAttachment(anyString(), anyString(), anyString(), anyString(),
+                eq("Tax-Invoice-INV-1.html"), attachment.capture());
+        assertTrue(attachment.getValue().contains("YOUR COURSE RECEIPT"));
+        assertTrue(attachment.getValue().contains("₹0.00"));
+        assertTrue(attachment.getValue().contains("downloadReceiptFile"));
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void otpTemplateEscapesRecipientAndRetainsCodeAndExpiry() {
+        String html = TransactionalEmailTemplates.otp("student@example.com", "<script>alert(1)</script>",
+                "123456", "Password Reset", 10);
+        assertFalse(html.contains("<script>"));
+        assertTrue(html.contains("&lt;script&gt;"));
+        assertTrue(html.contains("123456"));
+        assertTrue(html.contains("Valid for 10 minutes"));
+    }
+
+    @Test
+    void invoiceTemplatePreservesZeroAmountAndEscapesCourseTitle() {
+        String html = TransactionalEmailTemplates.payment("Student", "student@example.com", "<b>Java</b>",
+                "INV-1", "PAY-1", "ORDER-1", BigDecimal.ZERO, new BigDecimal("1.18"), "03 Dec 2026");
+        assertTrue(html.contains("&lt;b&gt;Java&lt;/b&gt;"));
+        assertFalse(html.contains("<b>Java</b>"));
+        assertTrue(html.contains("&#8377;0.00"));
+        assertFalse(html.contains("499.00"));
+    }
+
+    @Test
     void testSendOtpEmail_ConfiguredHttpsProvider_AvoidsBlockedSmtpPort() {
         when(brevoEmailClient.isConfigured()).thenReturn(true);
 
@@ -260,27 +324,6 @@ class EmailServiceTest {
 
     @Test
     void testPaymentAndRefundEmails_VerifyMimeContentAttachmentsAndFallbacks() throws Exception {
-        MimeMessage msg = new MimeMessage((Session) null);
-        when(mailSender.createMimeMessage()).thenReturn(msg);
-
-        emailService.sendPaymentSuccessEmail("stu@olp.test", "Sam", "Java Course",
-                "ORD-1", "TXN-1", "INV-1", new BigDecimal("1180.00"), "https://olp.test/inv/1");
-
-        String body = htmlOf(msg);
-        assertTrue(body.contains("INV-1"));
-        assertTrue(body.contains("TXN-1"));
-        assertTrue(body.contains("1180.00"));
-        assertTrue(body.contains("Java Course"));
-        assertEquals(2, ((Multipart) msg.getContent()).getCount());
-        verify(mailSender).send(msg);
-
-        // Standalone attachment generated when invoiceHtml is null; blank invoiceUrl & fallback invoiceNumber
-        MimeMessage msg2 = new MimeMessage((Session) null);
-        when(mailSender.createMimeMessage()).thenReturn(msg2);
-        emailService.sendPaymentSuccessEmail("stu@olp.test", "", "Zero Course",
-                "ORD-2", null, null, null, "", null);
-        assertTrue(htmlOf(msg2).contains("ORD-2"));
-
         // Payment failed email + blank sender short-circuit
         MimeMessage failMsg = new MimeMessage((Session) null);
         when(mailSender.createMimeMessage()).thenReturn(failMsg);
@@ -312,7 +355,7 @@ class EmailServiceTest {
         emailService.sendPaymentFailedEmail("stu@olp.test", "Sam", "C", "O", "reason");
         emailService.sendRefundConfirmationEmail("stu@olp.test", "Sam", "C", "O", "R", BigDecimal.TEN, null);
         emailService.sendRefundDecisionEmail("stu@olp.test", "Sam", "C", "O", "REJECTED", null, null);
-        verify(mailSender, times(5)).send(any(MimeMessage.class));
+        verify(mailSender, times(3)).send(any(MimeMessage.class));
     }
 
     @Test
