@@ -47,9 +47,10 @@ app.cors.allowed-origins=${FRONTEND_URL:}
 # VITE_GOOGLE_CLIENT_ID in the frontend deployment.
 app.google.client-id=${GOOGLE_CLIENT_ID:}
 
-# SMTP delivery for email OTPs and account-recovery messages.
+# Brevo HTTPS delivery for OTPs, account recovery, and purchase invoice attachments.
 # Render free services block SMTP ports. Prefer the Brevo HTTPS API there;
-# keep SMTP configured only for local development or paid Render services.
+# Invoices use the API only. SMTP is optional for legacy notifications and OTP fallback
+# on local development or paid Render services; API-only deployment needs no SMTP credentials.
 app.mail.brevo-api-key=${BREVO_API_KEY:}
 # Verified sender address; separate from the SMTP authentication login below.
 app.mail.from-address=${MAIL_FROM_ADDRESS:}

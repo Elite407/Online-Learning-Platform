@@ -44,12 +44,12 @@ public class EmailService {
     @Value("${app.mail.fail-on-unconfigured:false}")
     private boolean failOnUnconfigured = false;
 
-    public EmailService(JavaMailSender mailSender) {
+    public EmailService(@org.springframework.lang.Nullable JavaMailSender mailSender) {
         this.mailSender = mailSender;
     }
 
     public boolean isSmtpConfigured() {
-        return senderEmail != null && !senderEmail.isBlank();
+        return mailSender != null && senderEmail != null && !senderEmail.isBlank();
     }
 
     public void setSenderEmail(String senderEmail) {
@@ -143,46 +143,25 @@ public class EmailService {
                                         String invoiceNumber, BigDecimal amount,
                                         String invoiceUrl, String invoiceHtml) {
         String displayName = (name != null && !name.isBlank()) ? name.trim() : toEmail;
-        log.info("[EmailService] Dispatched Payment Receipt Email to {} for Course '{}' (Txn: {}, Invoice: {}, ₹{})",
-                toEmail, courseTitle, transactionId, invoiceNumber, amount);
-
-        if (senderEmail == null || senderEmail.isBlank()) {
+        if (brevoEmailClient == null || !brevoEmailClient.isConfigured()) {
+            log.warn("[EmailService] Invoice email not sent for order {}: Brevo API is not configured.", orderId);
             return;
         }
 
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            helper.setFrom(senderAddress(), "Focotech");
-            helper.setTo(toEmail);
-            helper.setSubject("Payment Confirmed: Enrollment in " + courseTitle);
-
-            String html = buildPaymentSuccessHtml(displayName, toEmail, courseTitle, invoiceNumber, transactionId, orderId, amount, invoiceUrl);
-            helper.setText(html, true);
-
-            // Always attach the official tax invoice receipt file (.html)
-            final String filename = "Tax-Invoice-" + (invoiceNumber != null && !invoiceNumber.isBlank() ? invoiceNumber : orderId) + ".html";
-            String receiptHtmlToAttach = (invoiceHtml != null && !invoiceHtml.isBlank())
-                    ? invoiceHtml
+            String html = buildPaymentSuccessHtml(displayName, toEmail, courseTitle, invoiceNumber,
+                    transactionId, orderId, amount, invoiceUrl);
+            // Attach the same self-contained HTML receipt used by the invoice download endpoint.
+            String reference = invoiceNumber != null && !invoiceNumber.isBlank() ? invoiceNumber : orderId;
+            String filename = "Tax-Invoice-" + (reference == null ? "receipt" : reference.replaceAll("[^A-Za-z0-9_-]", "_")) + ".html";
+            String receiptHtml = invoiceHtml != null && !invoiceHtml.isBlank() ? invoiceHtml
                     : buildStandaloneReceiptHtml(displayName, toEmail, courseTitle, invoiceNumber, transactionId, orderId, amount);
-
-            helper.addAttachment(
-                    filename,
-                    new ByteArrayResource(receiptHtmlToAttach.getBytes(StandardCharsets.UTF_8)) {
-                        @Override
-                        public String getFilename() {
-                            return filename;
-                        }
-                    },
-                    "text/html; charset=UTF-8"
-            );
-            log.info("[EmailService] Attached receipt file '{}' directly to email for {}", filename, toEmail);
-
-            mailSender.send(message);
-            log.info("[EmailService] Real SMTP receipt dispatched to: {}", toEmail);
-        } catch (Exception e) {
-            log.warn("[EmailService] Failed to send real email via SMTP ({}), continuing transaction.", e.getMessage());
+            brevoEmailClient.sendHtmlWithAttachment(toEmail, displayName,
+                    "Payment Confirmed: Enrollment in " + courseTitle, html, filename, receiptHtml);
+            log.info("[EmailService] Invoice email accepted by Brevo API for order {}", orderId);
+        } catch (com.olp.exception.MailDeliveryException ex) {
+            // A notification failure must not undo an already completed purchase.
+            log.warn("[EmailService] Invoice email failed for order {}: {}", orderId, ex.getMessage());
         }
     }
 
@@ -460,106 +439,13 @@ public class EmailService {
     private String buildStandaloneReceiptHtml(String name, String email, String courseTitle,
                                               String invoiceNumber, String transactionId,
                                               String orderId, BigDecimal amount) {
-        BigDecimal safeAmount = amount == null ? BigDecimal.ZERO : amount.max(BigDecimal.ZERO);
-        BigDecimal baseAmount = safeAmount.divide(taxDivisor(orderId), 2, RoundingMode.HALF_UP);
-        BigDecimal gstAmount = safeAmount.subtract(baseAmount);
-        BigDecimal cgst = gstAmount.divide(new BigDecimal("2"), 2, RoundingMode.HALF_UP);
-        BigDecimal sgst = gstAmount.divide(new BigDecimal("2"), 2, RoundingMode.HALF_UP);
-        String invNum = (invoiceNumber != null && !invoiceNumber.isBlank()) ? invoiceNumber : "INV-202611-" + (orderId != null && orderId.length() >= 6 ? orderId.substring(orderId.length() - 6) : "000000");
-        String txnId = (transactionId != null && !transactionId.isBlank()) ? transactionId : "TXN-" + System.currentTimeMillis();
-        String ordId = (orderId != null && !orderId.isBlank()) ? orderId : "OLP-ORD";
-        String dateStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a"));
-
-        return """
-                <!DOCTYPE html>
-                <html lang="en">
-                <head>
-                  <meta charset="UTF-8">
-                  <title>Tax Invoice - %s</title>
-                  <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 40px; background: #f5efe4; color: #1d1c1a; }
-                    .action-bar { max-width: 680px; margin: 0 auto 20px auto; display: flex; justify-content: flex-end; gap: 10px; }
-                    .btn-action { padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; border: none; }
-                    .btn-print { background: #2453e0; color: #fff; }
-                    .invoice-card { max-width: 680px; margin: 0 auto; background: #fff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); border: 1px solid #e2d8c6; }
-                    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #2453e0; padding-bottom: 20px; margin-bottom: 24px; }
-                    .logo { font-size: 24px; font-weight: 900; }
-                    .logo span { color: #2453e0; }
-                    .details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; font-size: 13px; line-height: 1.6; }
-                    table { width: 100%%; border-collapse: collapse; margin-bottom: 24px; font-size: 13px; }
-                    th { text-align: left; padding: 10px; background: #ede4d4; color: #6d635c; border-bottom: 1px solid #f0dfd3; }
-                    td { padding: 12px 10px; border-bottom: 1px solid #f0dfd3; }
-                    .summary { margin-left: auto; width: 280px; font-size: 13px; }
-                    .summary-row { display: flex; justify-content: space-between; padding: 4px 0; color: #6d635c; }
-                    .total-row { display: flex; justify-content: space-between; padding: 10px 0; border-top: 2px solid #1d1c1a; font-size: 16px; font-weight: 800; }
-                    @media print { body { background: #fff; padding: 0; } .action-bar { display: none !important; } .invoice-card { box-shadow: none; border: none; padding: 0; } }
-                  </style>
-                </head>
-                <body>
-                  <div class="action-bar">
-                    <button type="button" onclick="window.print()" class="btn-action btn-print">🖨️ Print / Save as PDF</button>
-                  </div>
-                  <div class="invoice-card">
-                    <div class="header">
-                      <div>
-                        <div class="logo">FOCO<span>TECH</span></div>
-                        <p style="margin: 4px 0 0; font-size: 11px; color: #8e8076;">Online Learning Technologies Pvt. Ltd.<br>GSTIN: 24AAACF1234F1Z5 | HSN: 999293</p>
-                      </div>
-                      <div style="text-align: right;">
-                        <span style="background: #e3eaff; color: #2453e0; padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: bold;">OFFICIAL TAX INVOICE</span>
-                        <h2 style="margin: 8px 0 2px; font-size: 16px; font-weight: 800;">%s</h2>
-                        <p style="margin: 0; font-size: 11px; color: #8e8076;">Issued: %s</p>
-                      </div>
-                    </div>
-                    <div class="details-grid">
-                      <div>
-                        <h4 style="margin: 0 0 4px; font-size: 11px; color: #8e8076; text-transform: uppercase;">Billed To</h4>
-                        <strong>%s</strong><br>%s
-                      </div>
-                      <div style="text-align: right;">
-                        <h4 style="margin: 0 0 4px; font-size: 11px; color: #8e8076; text-transform: uppercase;">Payment Details</h4>
-                        Order Ref: <code>%s</code><br>Txn ID: <code>%s</code>
-                      </div>
-                    </div>
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Course Description</th>
-                          <th style="text-align: center;">HSN</th>
-                          <th style="text-align: right;">Amount (INR)</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <td><strong>%s</strong><br><span style="font-size: 11px; color: #8e8076;">Full Lifetime Course Access with Verified Certificate</span></td>
-                          <td style="text-align: center;">999293</td>
-                          <td style="text-align: right; font-weight: 700;">₹%s</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                    <div class="summary">
-                      <div class="summary-row"><span>Taxable Base Value:</span><span>₹%s</span></div>
-                      <div class="summary-row"><span>CGST:</span><span>₹%s</span></div>
-                      <div class="summary-row"><span>SGST:</span><span>₹%s</span></div>
-                      <div class="total-row"><span>Total Paid:</span><span>₹%s</span></div>
-                    </div>
-                    <div style="margin-top: 30px; padding-top: 16px; border-top: 1px dashed #e8dcd5; font-size: 11px; color: #8e8076; text-align: center;">
-                      This is a computer-generated official tax invoice. Authorized by Focotech Payment Subsystem.
-                    </div>
-                  </div>
-                </body>
-                </html>
-                """.formatted(
-                        invNum, invNum, dateStr,
-                        name, email, ordId, txnId,
-                        courseTitle, safeAmount.toPlainString(),
-                        baseAmount.toPlainString(), cgst.toPlainString(), sgst.toPlainString(), safeAmount.toPlainString()
-                );
+        BigDecimal total = (amount == null ? BigDecimal.ZERO : amount.max(BigDecimal.ZERO)).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal base = total.divide(taxDivisor(orderId), 2, RoundingMode.HALF_UP);
+        return TransactionalEmailTemplates.invoice(new com.olp.dto.InvoiceResponse(
+                invoiceNumber, orderId, transactionId, null, name, email, null, courseTitle, null,
+                base, total.subtract(base), total, "INR", null, LocalDateTime.now()));
     }
 
-    /**
-     * Builds a standalone printable HTML Refund Credit Note file for direct attachment.
-     */
     private String buildStandaloneRefundReceiptHtml(String name, String email, String courseTitle,
                                                     String orderId, String refundId, BigDecimal refundAmount,
                                                     String refundReason) {

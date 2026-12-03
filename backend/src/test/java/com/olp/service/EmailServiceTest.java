@@ -43,20 +43,47 @@ class EmailServiceTest {
     }
 
     @Test
-    void invoiceUsesVerifiedSenderInsteadOfSmtpLogin() throws Exception {
-        ReflectionTestUtils.setField(emailService, "senderEmail", "login@smtp-brevo.com");
-        ReflectionTestUtils.setField(emailService, "fromAddress", "  receipts@focotech.com  ");
-        MimeMessage message = new MimeMessage((Session) null);
-        when(mailSender.createMimeMessage()).thenReturn(message);
-
+    void invoiceUsesBrevoApiWithAttachmentAndNoSmtpCredentials() {
+        ReflectionTestUtils.setField(emailService, "senderEmail", "");
+        when(brevoEmailClient.isConfigured()).thenReturn(true);
         emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
                 "ORDER-1", "PAY-1", "INV-1", new BigDecimal("118.00"), null, "<html>Receipt</html>");
+        verify(brevoEmailClient).sendHtmlWithAttachment(eq("student@example.com"), eq("Student"),
+                eq("Payment Confirmed: Enrollment in Java"), contains("118.00"),
+                eq("Tax-Invoice-INV-1.html"), eq("<html>Receipt</html>"));
+        verifyNoInteractions(mailSender);
+    }
 
-        verify(mailSender).send(message);
-        assertEquals("receipts@focotech.com",
-                ((jakarta.mail.internet.InternetAddress) message.getFrom()[0]).getAddress());
-        assertEquals("login@smtp-brevo.com", ReflectionTestUtils.getField(emailService, "senderEmail"));
-        assertEquals(2, ((Multipart) message.getContent()).getCount());
+    @Test
+    void invoiceWithoutBrevoDoesNotFallBackToSmtp() {
+        emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
+                "ORDER-1", "PAY-1", "INV-1", BigDecimal.TEN, null);
+        verify(brevoEmailClient, never()).sendHtmlWithAttachment(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void invoiceApiFailureDoesNotUndoPurchaseOrRetryViaSmtp() {
+        when(brevoEmailClient.isConfigured()).thenReturn(true);
+        doThrow(new com.olp.exception.MailDeliveryException("Provider rejected request", true))
+                .when(brevoEmailClient).sendHtmlWithAttachment(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        assertDoesNotThrow(() -> emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
+                "ORDER-1", "PAY-1", "INV-1", BigDecimal.TEN, null));
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void invoiceFallbackUsesTheSharedSelfContainedReceipt() {
+        when(brevoEmailClient.isConfigured()).thenReturn(true);
+        emailService.sendPaymentSuccessEmail("student@example.com", "Student", "Java",
+                "ORDER-1", "PAY-1", "INV-1", BigDecimal.ZERO, null);
+        ArgumentCaptor<String> attachment = ArgumentCaptor.forClass(String.class);
+        verify(brevoEmailClient).sendHtmlWithAttachment(anyString(), anyString(), anyString(), anyString(),
+                eq("Tax-Invoice-INV-1.html"), attachment.capture());
+        assertTrue(attachment.getValue().contains("YOUR COURSE RECEIPT"));
+        assertTrue(attachment.getValue().contains("₹0.00"));
+        assertTrue(attachment.getValue().contains("downloadReceiptFile"));
+        verifyNoInteractions(mailSender);
     }
 
     @Test
@@ -297,27 +324,6 @@ class EmailServiceTest {
 
     @Test
     void testPaymentAndRefundEmails_VerifyMimeContentAttachmentsAndFallbacks() throws Exception {
-        MimeMessage msg = new MimeMessage((Session) null);
-        when(mailSender.createMimeMessage()).thenReturn(msg);
-
-        emailService.sendPaymentSuccessEmail("stu@olp.test", "Sam", "Java Course",
-                "ORD-1", "TXN-1", "INV-1", new BigDecimal("1180.00"), "https://olp.test/inv/1");
-
-        String body = htmlOf(msg);
-        assertTrue(body.contains("INV-1"));
-        assertTrue(body.contains("TXN-1"));
-        assertTrue(body.contains("1180.00"));
-        assertTrue(body.contains("Java Course"));
-        assertEquals(2, ((Multipart) msg.getContent()).getCount());
-        verify(mailSender).send(msg);
-
-        // Standalone attachment generated when invoiceHtml is null; blank invoiceUrl & fallback invoiceNumber
-        MimeMessage msg2 = new MimeMessage((Session) null);
-        when(mailSender.createMimeMessage()).thenReturn(msg2);
-        emailService.sendPaymentSuccessEmail("stu@olp.test", "", "Zero Course",
-                "ORD-2", null, null, null, "", null);
-        assertTrue(htmlOf(msg2).contains("ORD-2"));
-
         // Payment failed email + blank sender short-circuit
         MimeMessage failMsg = new MimeMessage((Session) null);
         when(mailSender.createMimeMessage()).thenReturn(failMsg);
@@ -349,7 +355,7 @@ class EmailServiceTest {
         emailService.sendPaymentFailedEmail("stu@olp.test", "Sam", "C", "O", "reason");
         emailService.sendRefundConfirmationEmail("stu@olp.test", "Sam", "C", "O", "R", BigDecimal.TEN, null);
         emailService.sendRefundDecisionEmail("stu@olp.test", "Sam", "C", "O", "REJECTED", null, null);
-        verify(mailSender, times(5)).send(any(MimeMessage.class));
+        verify(mailSender, times(3)).send(any(MimeMessage.class));
     }
 
     @Test
