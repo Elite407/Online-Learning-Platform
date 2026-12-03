@@ -160,9 +160,9 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
     @Query(
         value = "SELECT c FROM Course c LEFT JOIN FETCH c.instructor WHERE " +
                 "c.status = com.olp.entity.CourseStatus.PUBLISHED AND c.isDeleted = false AND " +
-                "(:search IS NULL OR " +
-                "LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-                "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+                "(CAST(:search AS string) IS NULL OR " +
+                "LOWER(c.title) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')) OR " +
+                "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))) " +
                 "ORDER BY c.id ASC"
     )
     List<Course> findPublishedCourses(@Param("search") String search);
@@ -170,14 +170,14 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
     @Query(
         value = "SELECT c FROM Course c LEFT JOIN FETCH c.instructor WHERE " +
                 "c.status = com.olp.entity.CourseStatus.PUBLISHED AND c.isDeleted = false AND " +
-                "(:search IS NULL OR " +
-                "LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-                "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', :search, '%')))",
+                "(CAST(:search AS string) IS NULL OR " +
+                "LOWER(c.title) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')) OR " +
+                "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')))",
         countQuery = "SELECT COUNT(c) FROM Course c WHERE " +
                      "c.status = com.olp.entity.CourseStatus.PUBLISHED AND c.isDeleted = false AND " +
-                     "(:search IS NULL OR " +
-                     "LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-                     "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', :search, '%')))"
+                     "(CAST(:search AS string) IS NULL OR " +
+                     "LOWER(c.title) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')) OR " +
+                     "LOWER(COALESCE(c.description, '')) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')))"
     )
     Page<Course> findPublishedCourses(
         @Param("search") String search,

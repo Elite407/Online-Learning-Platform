@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -62,6 +63,7 @@ class AuthRateFilterTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void doFilterInternal_enforces30ThresholdAndTrustedProxyHeader() throws Exception {
         ReflectionTestUtils.setField(filter, "trustedProxy", "10.0.0.0/8");
 
@@ -92,5 +94,31 @@ class AuthRateFilterTest {
         when(redis.execute(any(RedisScript.class), eq(List.of("olp:auth:attempts:192.168.1.9")))).thenReturn(null);
         filter.doFilterInternal(untrustedReq, nullCountResp, chain);
         assertEquals(429, nullCountResp.getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void fallsBackToInMemoryLimiterWhenRedisIsUnavailable() throws Exception {
+        StringRedisTemplate localRedis = mock(StringRedisTemplate.class);
+        when(localRedis.execute(any(RedisScript.class), anyList()))
+                .thenThrow(new RedisConnectionFailureException("Cannot connect to localhost:6379"));
+
+        AuthRateFilter localFilter = new AuthRateFilter(localRedis);
+        FilterChain localChain = mock(FilterChain.class);
+
+        for (int i = 0; i < 30; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/auth/otp/send");
+            req.setRemoteAddr("10.0.0.1");
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            localFilter.doFilter(req, res, localChain);
+            assertEquals(200, res.getStatus());
+        }
+        verify(localChain, times(30)).doFilter(any(), any());
+
+        MockHttpServletRequest blockedReq = new MockHttpServletRequest("POST", "/api/auth/otp/send");
+        blockedReq.setRemoteAddr("10.0.0.1");
+        MockHttpServletResponse blockedRes = new MockHttpServletResponse();
+        localFilter.doFilter(blockedReq, blockedRes, localChain);
+        assertEquals(429, blockedRes.getStatus());
     }
 }
