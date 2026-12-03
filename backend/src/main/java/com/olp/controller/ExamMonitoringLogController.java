@@ -33,7 +33,7 @@ public class ExamMonitoringLogController {
      * Get monitoring logs and attempt summaries for an examination (FR-I29, Step 55).
      */
     @GetMapping("/instructor/exams/{examId}/monitoring-logs")
-    @PreAuthorize("hasAnyRole('instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<List<ExamAttemptMonitoringSummaryResponse>> getExamMonitoringLogs(
             @PathVariable Integer examId,
             @RequestParam(required = false, defaultValue = "false") Boolean flaggedOnly,
@@ -47,7 +47,7 @@ public class ExamMonitoringLogController {
      * Get detailed event timeline for a specific exam attempt in chronological order (FR-I29, Step 55).
      */
     @GetMapping("/instructor/exam-attempts/{attemptId}/monitoring-timeline")
-    @PreAuthorize("hasAnyRole('instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<ExamMonitoringTimelineResponse> getAttemptMonitoringTimeline(
             @PathVariable Integer attemptId,
             Authentication authentication) {
@@ -60,7 +60,7 @@ public class ExamMonitoringLogController {
      * Ingestion endpoint for student exam client to record proctoring events (FR-I29, Step 55).
      */
     @PostMapping("/student/exam-attempts/{attemptId}/monitoring-events")
-    @PreAuthorize("hasAnyRole('student', 'instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('student', 'instructor', 'admin', 'STUDENT', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<MonitoringEventResponse> recordMonitoringEvent(
             @PathVariable Integer attemptId,
             @Valid @RequestBody RecordMonitoringEventRequest request,

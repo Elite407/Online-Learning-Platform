@@ -82,7 +82,7 @@ public class StudentAiLearningService {
              null, null, null, null);
     }
 
-    @Transactional
+    
     public AiAskResponse askAssistant(User student, AiAskRequest request) {
         if (student == null) {
             throw new InvalidCredentialsException("User is not authenticated");
@@ -188,7 +188,7 @@ public class StudentAiLearningService {
         );
     }
 
-    @Transactional
+    
     public AiSummaryResponse generateSummary(User student, AiSummaryRequest request) {
         if (student == null) {
             throw new InvalidCredentialsException("User is not authenticated");
@@ -501,7 +501,7 @@ public class StudentAiLearningService {
         );
     }
 
-    @Transactional
+    
     public RagAskResponse askAssistantWithPdf(
             User student,
             Integer courseId,

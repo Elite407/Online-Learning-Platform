@@ -32,7 +32,7 @@ public class PendingGradingAlertController {
      * Get aggregated pending grading counts for dashboard badge.
      */
     @GetMapping("/pending-count")
-    @PreAuthorize("hasAnyRole('instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<PendingGradingCountResponse> getPendingGradingCount(Authentication authentication) {
         User currentUser = pendingGradingAlertService.resolveUser(authentication);
         PendingGradingCountResponse response = pendingGradingAlertService.getPendingGradingCount(currentUser);
@@ -43,7 +43,7 @@ public class PendingGradingAlertController {
      * Get pending count and lists of ungraded descriptive submissions and assignments for a course.
      */
     @GetMapping("/courses/{courseId}/pending")
-    @PreAuthorize("hasAnyRole('instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<CoursePendingDetailsResponse> getCoursePendingDetails(
             @PathVariable Integer courseId,
             Authentication authentication) {
@@ -56,7 +56,7 @@ public class PendingGradingAlertController {
      * Get alert notifications delivered to the instructor.
      */
     @GetMapping
-    @PreAuthorize("hasAnyRole('instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<List<PendingGradingAlertResponse>> getInstructorAlerts(
             @RequestParam(required = false, defaultValue = "false") boolean unreadOnly,
             Authentication authentication) {
@@ -69,7 +69,7 @@ public class PendingGradingAlertController {
      * Mark an alert notification as read.
      */
     @PatchMapping("/{alertId}/read")
-    @PreAuthorize("hasAnyRole('instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<PendingGradingAlertResponse> markAlertAsRead(
             @PathVariable Integer alertId,
             Authentication authentication) {
@@ -82,7 +82,7 @@ public class PendingGradingAlertController {
      * Manually or programmatically trigger a daily reminder digest.
      */
     @PostMapping("/send-daily-digest")
-    @PreAuthorize("hasAnyRole('instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<Map<String, Object>> sendDailyReminderDigests() {
         int count = pendingGradingAlertService.sendDailyReminderDigests();
         return ResponseEntity.ok(Map.of("message", "Daily digests processed", "digestsSent", count));
@@ -92,7 +92,7 @@ public class PendingGradingAlertController {
      * Trigger a new submission notification for associated course instructors.
      */
     @PostMapping("/courses/{courseId}/trigger-submission-alert")
-    @PreAuthorize("hasAnyRole('instructor', 'admin')")
+    @PreAuthorize("hasAnyRole('instructor', 'admin', 'INSTRUCTOR', 'ADMIN')")
     public ResponseEntity<List<PendingGradingAlertResponse>> triggerSubmissionAlert(
             @PathVariable Integer courseId,
             @RequestParam(required = false, defaultValue = "Submission") String submissionTitle,
